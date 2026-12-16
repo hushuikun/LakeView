@@ -9,7 +9,14 @@ app.view	湖光 · 山水	湖光 · 山水	LakeView · Lakeshore
 tray.animals	随机动物	隨機動物	Wildlife
 tray.autoPause	自动暂停被遮挡的屏幕	自動暫停被遮擋的螢幕	Pause covered displays
 tray.pauseSaveError	无法保存自动暂停设置，本次运行仍然生效。	無法儲存自動暫停設定，本次執行仍然生效。	Could not save your auto-pause preference. It still applies for this session.
-tray.economy	节能模式	節能模式	Power saver
+render.menu	画质与性能	畫質與效能	Graphics & performance
+render.quality	画质 · {0}	畫質 · {0}	Quality · {0}
+render.levels	高画质|均衡|节能	高畫質|均衡|節能	High|Balanced|Economy
+render.rate	帧率上限 · {0}	幀率上限 · {0}	Frame limit · {0}
+render.auto	自动	自動	Automatic
+render.battery	使用电池时自动节能	使用電池時自動節能	Save power on battery
+render.except	电池供电时使用节能画质，最高 8 FPS。Terminal 所在屏幕保留自选设置。	電池供電時使用節能畫質，最高 8 FPS。Terminal 所在螢幕保留自選設定。	Use Economy at up to 8 FPS on battery. Displays with Terminal keep your settings.
+render.error	未能保存画质与性能设置，本次运行仍然生效。	無法儲存畫質與效能設定，本次執行仍然生效。	Could not save graphics settings. Your changes still apply for this session.
 tray.reset	恢复现实同步	恢復現實同步	Reset scene overrides
 tray.mode	钓鱼模式	釣魚模式	Fishing mode
 tray.fish	湖畔垂钓…	湖畔垂釣…	Fishing…

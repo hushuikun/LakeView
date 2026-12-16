@@ -1,7 +1,7 @@
 #version 120
 // All art coordinates are top-down. The first FBO is bottom-up in GL.
 uniform sampler2D field, relief, grove, reflection, visitors, bolt, starMap, shore;
-uniform vec4 sun, moon, air, season, conditions, clock, screen, squall, starlight, pole, center, fishing, tug;
+uniform vec4 sun, moon, air, season, conditions, clock, screen, squall, starlight, starGrid, pole, center, fishing, tug;
 #define gustPower squall.x
 #define strikeX squall.z
 #define day sun.w
@@ -50,7 +50,7 @@ vec3 starLight(vec2 p) {
     vec2 tex=vec2(uv.x,uv.y*starlight.y);
     vec4 s=texture2D(starMap,tex);
     // Sample the identifier at a texel centre, not between neighbouring seeds.
-    vec2 dims=vec2(screen.x,screen.y/starlight.y);
+    vec2 dims=starGrid.xy;
     s.a=texture2D(starMap,(floor(tex*dims)+.5)/dims).a;
     float seed=s.a*255.;
     float phase=seed*2.39996;

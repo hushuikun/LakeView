@@ -28,7 +28,13 @@ Changes appear on all displays as you make them. **Save** keeps them. **Cancel**
 
 **Pause covered displays** is on by default. LakeView pauses each display independently when a fullscreen window covers it or a maximized window fills the work area. Moving the window away resumes animation. Windows Terminal and classic console windows keep the background running even when maximized or out of focus. Fishing, alerts and weather updates continue. If another transparent app triggers a pause, turn this option off in the tray. LakeView remembers your choice.
 
-The tray shows the Sun and Moon’s direction and altitude, plus lunar illumination. The sky uses the selected city and date. A clear night is best for seeing the Milky Way, stars and occasional meteors. The landscape and projection are artistic interpretations. **Power saver** reduces the refresh rate to about eight frames per second. If OpenGL is unavailable, the software renderer simplifies lighting and reflections.
+The tray shows the Sun and Moon’s direction and altitude, plus lunar illumination. The sky uses the selected city and date. A clear night is best for seeing the Milky Way, stars and occasional meteors. The landscape and projection are artistic interpretations. Open **Graphics & performance** in the tray. Changes apply immediately and persist across restarts.
+
+- **Quality** defaults to High. High, Balanced and Economy render the distant scene and reflections at 100%, 75% and 50% of screen width and height. OpenGL keeps the water surface, near shore and fishing gear at native resolution. Software mode scales the static background.
+- **Frame limit** defaults to Automatic, which adapts to rain, snow, wildlife and bites. You can choose 8, 15, 24, 30 or 60 FPS instead. Actual frame rates depend on workload and hardware. Choose 8 FPS for the previous power saver limit.
+- **Save power on battery** is on by default. It temporarily selects Economy at up to 8 FPS until AC power returns. Displays with Windows Terminal or a classic console keep your chosen settings even when automatic pausing is off.
+
+If OpenGL is unavailable, the software renderer simplifies lighting and reflections.
 
 ## Wildlife and fishing
 

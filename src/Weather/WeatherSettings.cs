@@ -48,6 +48,6 @@ internal sealed class WeatherSettings : IDisposable
 
     public void Dispose()
     {
-        if (settings != null) settings.Dispose();
+        if (settings != null && !settings.IsDisposed) settings.Close();
     }
 }

@@ -47,8 +47,14 @@ internal sealed class FishDialog : Form
     }
     protected override void Dispose(bool disposing)
     {
-        if(disposing) { if(plates!=null)plates.Dispose(); if(banner!=null)banner.Dispose(); }
-        base.Dispose(disposing);
+        // Window teardown can still dispatch a paint. Keep the artwork alive
+        // until the native handle has been destroyed.
+        bool release=disposing && !IsDisposed;
+        try { base.Dispose(disposing); }
+        finally
+        {
+            if(release) { if(plates!=null)plates.Dispose(); if(banner!=null)banner.Dispose(); }
+        }
     }
     internal void ApplyLanguage()
     {

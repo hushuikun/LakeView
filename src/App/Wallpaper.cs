@@ -32,13 +32,27 @@ internal sealed class View : Form
     internal int Painted;
     internal bool Paused { get; private set; }
     private bool coveredOnce;
+    internal bool Terminal { get; private set; }
+    internal bool Saving { get; private set; }
+    internal RenderQuality Quality { get; private set; }
+    private double nextFrame, previousPeriod;
+    internal void Configure(RenderOptions options, PowerLineStatus power)
+    {
+        Saving=options.Saving(power,Terminal);
+        var quality=Saving ? RenderQuality.Economy : options.Quality;
+        if(Quality==quality) return;
+        Quality=quality;
+        if(!Paused) SetSky(sky);
+    }
     internal void SetCoverage(DesktopCoverage.State state)
     {
+        Terminal=state==DesktopCoverage.State.Terminal;
         bool covered=state==DesktopCoverage.State.Covered;
         bool pause=covered && coveredOnce;
         coveredOnce=covered;
         if(Paused==pause) return;
         Paused=pause;
+        nextFrame=0;
         if(!Paused) SetSky(sky);
     }
 
@@ -88,10 +102,15 @@ internal sealed class View : Form
             while (!IsDisposed && !Paused)
             {
                 var requested = sky;
-                var size = Monitor.Size;
+                var size = RenderOptions.Resolution(Monitor.Size,Quality);
                 var fishing=Animation.Fishing;
                 var frame = cache == null ? MakeFrame(size, requested,fishing) : await Task.Run(() => MakeFrame(size, requested,fishing));
-                if (IsDisposed || requested != sky) { frame.Dispose(); continue; }
+                if (IsDisposed || requested != sky || fishing!=Animation.Fishing ||
+                    size!=RenderOptions.Resolution(Monitor.Size,Quality)) { frame.Dispose(); continue; }
+                if(size!=Monitor.Size)
+                {
+                    using(var small=frame) frame=new Bitmap(small,Monitor.Size);
+                }
                 if (cache != null) cache.Dispose();
                 cache = frame;
                 Invalidate();
@@ -101,16 +120,23 @@ internal sealed class View : Form
         finally { rendering = false; }
     }
 
-    internal void Step(double seconds, bool animals)
+    internal double Step(double seconds, bool animals, double period)
     {
+        if (Paused) return .2;
+        // Keep each monitor's deadlines independent. Carry timer jitter forward
+        // but never render a backlog after a stall, sleep or policy change.
+        if(period!=previousPeriod) { previousPeriod=period; nextFrame=seconds; }
+        if(seconds<nextFrame) return nextFrame-seconds;
+        nextFrame+=period;
+        if(nextFrame<=seconds) nextFrame=seconds+period;
         var old = Animation.Current;
         travel += Math.Max(0, seconds - time) * sky.Wind;
         time = seconds;
         Animation.Enabled = animals;
         Animation.Update(seconds, sky);
-        if (Paused) return;
         if (gpu != null || old != Animation.Current) Invalidate();
         else Invalidate(Animation.Dirty(ClientSize, sky));
+        return nextFrame-seconds;
     }
 
     protected override void OnPaintBackground(PaintEventArgs e)
@@ -120,7 +146,7 @@ internal sealed class View : Form
         {
             try
             {
-                gpu.Draw(sky, Animation, time, travel);
+                gpu.Draw(sky, Animation, time, travel, Quality);
                 Painted++;
                 return;
             }
@@ -158,17 +184,20 @@ internal sealed class Wallpaper : ApplicationContext
     private readonly ContextMenuStrip menu = new ContextMenuStrip();
     private readonly NotifyIcon tray = new NotifyIcon();
     private readonly ToolStripMenuItem animals = new ToolStripMenuItem { Tag="tray.animals", Checked = true, CheckOnClick = true };
-    private readonly ToolStripMenuItem economy = new ToolStripMenuItem { Tag="tray.economy", CheckOnClick = true };
+    private readonly RenderOptions graphics;
+    private readonly RenderMenu graphicsMenu;
+    private PowerLineStatus power=PowerLineStatus.Unknown;
     private readonly ToolStripMenuItem autoPause = new ToolStripMenuItem { Tag="tray.autoPause", Checked=true, CheckOnClick=true };
     private readonly ToolStripMenuItem status = new ToolStripMenuItem { Enabled = false };
     private readonly ToolStripMenuItem positions = new ToolStripMenuItem { Enabled = false };
     private readonly Icon icon;
     private readonly Random seeds = new Random();
-    private readonly bool verify;
+    private readonly bool verify, verifyPower;
     private IntPtr host, hiddenPlant;
     private readonly WeatherSettings settings;
     private static readonly string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LakeView");
     private static readonly string scenePath = Path.Combine(folder, "scene.json");
+    private static readonly string graphicsPath=Path.Combine(folder,"render.json");
     private SceneOptions saved, scene;
     private SceneDialog sceneDialog;
     private readonly ToolStripMenuItem restore = new ToolStripMenuItem { Tag="tray.reset" };
@@ -225,6 +254,7 @@ internal sealed class Wallpaper : ApplicationContext
     {
         foreach(ToolStripItem item in menu.Items)
             if(item.Tag is string) item.Text=Ui.S((string)item.Tag).Replace("&","&&");
+        graphicsMenu.Localize();
         language.DropDownItems[0].Text=Ui.S("app.system");
         foreach(ToolStripMenuItem item in language.DropDownItems) item.Checked=(string)item.Tag==Ui.Choice;
     }
@@ -331,6 +361,7 @@ internal sealed class Wallpaper : ApplicationContext
     private Wallpaper(bool verify, string startup)
     {
         this.verify = verify;
+        verifyPower=startup=="--verify-power";
         saved = scene = SceneOptions.Load(scenePath);
         weather = new DesktopWeather(folder, true);
         weather.Changed += UpdateSky;
@@ -372,10 +403,15 @@ internal sealed class Wallpaper : ApplicationContext
                 if(!(e is IOException || e is UnauthorizedAccessException)) throw;
                 MessageBox.Show(Ui.S("tray.pauseSaveError"),Ui.S("app.name"));
             }
-            nextCoverage=0;
-            CheckCoverage(clock.Elapsed.TotalSeconds);
+            ApplyGraphics();
         };
-        menu.Items.Add(economy);
+        graphics=verify ? new RenderOptions() : RenderOptions.Load(graphicsPath);
+        if(verifyPower) graphics.FrameLimit=24;
+        graphicsMenu=new RenderMenu(graphics,delegate {
+            ApplyGraphics();
+            if(!verify && !graphics.Save(graphicsPath)) MessageBox.Show(Ui.S("render.error"),Ui.S("app.name"));
+        });
+        menu.Items.Add(graphicsMenu);
         AddLanguages();
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("", null, delegate { ExitThread(); }).Tag="tray.quit";
@@ -501,19 +537,36 @@ internal sealed class Wallpaper : ApplicationContext
         }
     }
 
+    private void ApplyGraphics()
+    {
+        CheckCoverage(clock.Elapsed.TotalSeconds);
+        timer.Interval=10;
+    }
+
     private void CheckCoverage(double seconds)
     {
         // The desktop probe has a live interval between two unpaused samples.
         int phase=seconds<3 ? 0 : seconds<4 ? 1 : seconds<8 ? 2 : seconds<9 ? 3 : 4;
-        bool enabled=verify ? phase>=1 && phase<=3 : autoPause.Checked;
-        var windows=enabled ? DesktopCoverage.Snapshot() : null;
+        bool sample=phase>=1 && phase<=3;
+        bool enabled=verify ? !verifyPower && sample : autoPause.Checked;
+        if(verifyPower) power=sample ? PowerLineStatus.Offline : PowerLineStatus.Online;
+        // Battery protection still needs Terminal detection when auto-pause is off.
+        bool detect=enabled || graphics.Saving(power,false);
+        var windows=detect ? DesktopCoverage.Snapshot() : null;
         foreach(View v in views)
         {
-            var state=enabled ? DesktopCoverage.Evaluate(v.Monitor,Screen.GetWorkingArea(v.Monitor),windows)
+            var state=detect ? DesktopCoverage.Evaluate(v.Monitor,Screen.GetWorkingArea(v.Monitor),windows)
                               : DesktopCoverage.State.Visible;
+            if(!enabled && state==DesktopCoverage.State.Covered) state=DesktopCoverage.State.Visible;
             v.SetCoverage(state);
+            v.Configure(graphics,power);
             if(verify && phase!=verifyPhase)
-                report.Add(String.Format("t={0:F2} {1} frames={2} state={3} paused={4}",seconds,v.Monitor,v.Painted,state,v.Paused));
+            {
+                report.Add(String.Format("t={0:F2} {1} frames={2} state={3} paused={4} quality={5} saving={6}",
+                    seconds,v.Monitor,v.Painted,state,v.Paused,v.Quality,v.Saving));
+                if(verifyPower && (v.Paused || v.Saving!=(sample && !v.Terminal) ||
+                    v.Quality!=(v.Saving ? RenderQuality.Economy : RenderQuality.High))) Environment.ExitCode=1;
+            }
         }
         if(verify) verifyPhase=phase;
         nextCoverage=seconds+.2;
@@ -525,6 +578,11 @@ internal sealed class Wallpaper : ApplicationContext
         if (seconds >= nextCheck)
         {
             nextCheck = seconds + 2;
+            if(!verify)
+            {
+                var supply=SystemInformation.PowerStatus.PowerLineStatus;
+                if(power!=supply) { power=supply; nextCoverage=0; }
+            }
             if (!DesktopShell.IsWindow(host)) { ExitThread(); return; }
             if (!views.Select(v => v.Monitor).SequenceEqual(Screen.AllScreens.Select(s => s.Bounds)) ||
                 views.Any(v => v.IsDisposed || !v.IsHandleCreated)) Layout();
@@ -540,16 +598,16 @@ internal sealed class Wallpaper : ApplicationContext
         long now=FishingGame.Now;
         game.Advance(now);
         if(revision!=game.Revision || now>=nextFishUi || now<nextFishUi-1000) RefreshFishing(now);
-        if(seconds>=nextCoverage && (autoPause.Checked || verify)) CheckCoverage(seconds);
+        if(seconds>=nextCoverage) CheckCoverage(seconds);
         bool active = Motion.Falling(sky) || (game.Active && game.Data.Hook!=null);
+        active=active || views.Any(v=>!v.Paused && v.Animation.Current!=Motion.Visitor.None);
+        double delay=.2;
         foreach (View v in views)
         {
             UpdateBite(now,v.Animation);
-            v.Step(seconds, animals.Checked);
-            if (v.Animation.Current != Motion.Visitor.None) active = true;
+            delay=Math.Min(delay,v.Step(seconds,animals.Checked,graphics.Period(v.Saving,active,v.Accelerated)));
         }
-        timer.Interval = views.All(v=>v.Paused) ? 200 : economy.Checked ? 125 : active ? 42 :
-            (views.Any(v => v.Accelerated) ? 75 : 160);
+        timer.Interval=Math.Max(1,(int)Math.Ceiling(delay*1000));
         if (verify && seconds >= 12)
         {
             foreach (View v in views)
@@ -577,8 +635,8 @@ internal sealed class Wallpaper : ApplicationContext
             timer.Dispose();
             biteAlerts.Dispose();
             tray.Visible = false;
-            if (sceneDialog != null) sceneDialog.Dispose();
-            if(fishingDialog!=null) fishingDialog.Dispose();
+            if(fishingDialog!=null && !fishingDialog.IsDisposed) fishingDialog.Close();
+            if(sceneDialog!=null && !sceneDialog.IsDisposed) sceneDialog.Close();
             settings.Dispose();
             tray.Dispose();
             icon.Dispose();
@@ -604,7 +662,7 @@ internal sealed class Wallpaper : ApplicationContext
 
     internal static int Run(string[] args)
     {
-        bool verify = args.Length == 1 && args[0] == "--verify";
+        bool verify = args.Length == 1 && (args[0] == "--verify" || args[0] == "--verify-power");
         using (var singleton = new System.Threading.Mutex(false, @"Local\LakeView.Wallpaper" + (verify ? ".Verify" : "")))
         {
             try { if (!singleton.WaitOne(0)) return verify ? 2 : 0; }

@@ -17,7 +17,7 @@ try {
         '/resource:assets\fishing-banner.jpg,fishing-banner.jpg'
     )
     $sources = @(
-        'src\App\Ui.cs','src\App\BiteAlerts.cs',
+        'src\App\Ui.cs','src\App\RenderOptions.cs','src\App\BiteAlerts.cs',
         'src\Weather\Cities.cs','src\Weather\ForecastModel.cs','src\Weather\WindowsLocation.cs','src\Weather\WeatherDialog.cs',
         'tests\TrayTests.cs','src\Fishing\Fishing.cs','src\Fishing\FishDialog.cs',
         'src\Weather\DesktopWeather.cs','src\Weather\WeatherSettings.cs',

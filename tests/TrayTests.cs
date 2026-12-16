@@ -217,6 +217,16 @@ internal static class TrayTests
                 Snapshot(fish,"bite-"+code);
                 Require(hook!=null && hook==game.Data.Hook && game.Countdown(now)=="8:00","hook state survives language change");
             }
+            // DrawToBitmap is synchronous, but the last language change also
+            // queued normal window messages. Finish those before tearing down.
+            Application.DoEvents();
+            fish.Close();
+            form.Close();
+            scene.Close();
+            Application.DoEvents();
+            Require(fish.IsDisposed && form.IsDisposed && scene.IsDisposed &&
+                Application.OpenForms.Count==0,"language windows closed");
+            Console.WriteLine("PASS: language windows closed");
         }
         return 0;
     }
@@ -335,6 +345,9 @@ internal static class TrayTests
                 System.Globalization.CultureInfo.GetCultureInfo(args[1]);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            // Match the app and send UI exceptions to the failing test, never
+            // to a modal exception dialog inside a window callback.
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             using (var weather = new DesktopWeather(Path.GetTempPath(), false))
             using (var menu = new ContextMenuStrip())
             using (var controller = new WeatherSettings(weather, SystemIcons.Application))

@@ -293,6 +293,86 @@ internal static class Checks
         }
     }
 
+    static void CheckGraphics()
+    {
+        string path=Path.GetFullPath("dist/diagnostics/graphics-"+Guid.NewGuid().ToString("N")+".json");
+        string initial=Ui.Choice;
+        try
+        {
+            var settings=RenderOptions.Load(path);
+            Check(settings.Quality==RenderQuality.High && settings.FrameLimit==0 && settings.BatterySaver,"graphics defaults");
+            Check(settings.Saving(PowerLineStatus.Offline,false) && !settings.Saving(PowerLineStatus.Offline,true) &&
+                !settings.Saving(PowerLineStatus.Online,false) && !settings.Saving(PowerLineStatus.Unknown,false),"battery and Terminal");
+            Check(settings.Period(false,true,true)==.042 && settings.Period(false,false,true)==.075 &&
+                settings.Period(true,false,false)==.160,"automatic cadence");
+            int saves=0;
+            using(var menu=new RenderMenu(settings,delegate { Check(settings.Save(path),"save graphics"); saves++; }))
+            {
+                var quality=(ToolStripMenuItem)menu.DropDownItems[0];
+                var rate=(ToolStripMenuItem)menu.DropDownItems[1];
+                var battery=(ToolStripMenuItem)menu.DropDownItems[3];
+                foreach(string language in new[]{"en-US","zh-TW","zh-CN"})
+                {
+                    Ui.Select(null,language);
+                    menu.Localize();
+                    Check(battery.Text==Ui.S("render.battery") && quality.DropDownItems.Count==3,"localized render menu");
+                    quality.DropDownItems[1].PerformClick();
+                    Check(quality.Text.Contains(Ui.Group("render.levels")[1]) && settings.Quality==RenderQuality.Balanced,
+                        "select balanced");
+                    for(int i=0;i<RenderOptions.Rates.Length;i++)
+                    {
+                        rate.DropDownItems[i].PerformClick();
+                        int fps=RenderOptions.Rates[i];
+                        Check(rate.DropDownItems.OfType<ToolStripMenuItem>().Count(x=>x.Checked)==1 &&
+                            settings.FrameLimit==fps && settings.Period(true,true,true)==.125 &&
+                            (fps==0 || settings.Period(false,false,true)==1.0/fps),"frame limit and battery cap");
+                    }
+                }
+                battery.PerformClick();
+                Check(!settings.Saving(PowerLineStatus.Offline,false) && !battery.Checked && saves>0,"disable battery saver");
+                var loaded=RenderOptions.Load(path);
+                Check(loaded.Quality==RenderQuality.Balanced && loaded.FrameLimit==60 && !loaded.BatterySaver,"graphics restart");
+                File.WriteAllText(path,"{\"FrameLimit\":-1}");
+                Check(RenderOptions.Load(path).FrameLimit==0,"invalid frame limit");
+                File.WriteAllText(path,"{");
+                Check(RenderOptions.Load(path).BatterySaver,"damaged settings");
+            }
+        }
+        finally
+        {
+            Ui.Select(null,initial);
+            if(File.Exists(path)) File.Delete(path);
+        }
+        Console.WriteLine("PASS: graphics menu, frame limits, power, Terminal, language and persistence");
+    }
+
+    static void CheckQuality()
+    {
+        var sky=new Sky(DateTimeOffset.Parse("2026-06-21T09:30:00+08:00"),city,new WeatherReading{weather_code=0,cloud_cover=8});
+        var motion=new Motion(37);
+        gpu.Draw(sky,motion,7,7);
+        using(var reference=gpu.Snapshot())
+        {
+            foreach(var quality in new[]{RenderQuality.Balanced,RenderQuality.Economy,RenderQuality.High})
+            {
+                gpu.Draw(sky,motion,7,7,quality);
+                int width=quality==RenderQuality.High ? 1600 : quality==RenderQuality.Balanced ? 1200 : 800;
+                Check(gpu.SceneSize==new Size(width,width*9/16),"scaled sky and reflections");
+                using(var frame=gpu.Snapshot())
+                {
+                    Check(frame.Size==reference.Size,"native output");
+                    int different=0;
+                    for(int y=0;y<900;y+=5)
+                    for(int x=0;x<1600;x+=5)
+                        if(frame.GetPixel(x,y)!=reference.GetPixel(x,y)) different++;
+                    Check(quality==RenderQuality.High ? different==0 : different>300,"quality switch and lossless restore");
+                    frame.Save("dist/quality-"+quality+".png",ImageFormat.Png);
+                }
+            }
+        }
+        Console.WriteLine("PASS: three OpenGL resolutions, native output and return to original pixels");
+    }
+
     static void CheckCoverage()
     {
         var left=new Rectangle(-1920,132,1920,1080);
@@ -334,6 +414,7 @@ internal static class Checks
         if (args.Contains("--reel")) { Reel(); return 0; }
         // Creating the guide form installs a WinForms context. The console suite has no message pump.
         System.Windows.Forms.WindowsFormsSynchronizationContext.AutoInstall=false;
+        CheckGraphics();
         CheckCoverage();
         FishingTests.Run();
         System.Threading.SynchronizationContext.SetSynchronizationContext(null);
@@ -345,6 +426,7 @@ internal static class Checks
                 // No WinForms message loop in the offline test executable.
                 System.Threading.SynchronizationContext.SetSynchronizationContext(null);
                 Console.WriteLine("OpenGL: "+gpu.Device);
+                CheckQuality();
                 FishingTests.Render(gpu);
                 Render("spring","2026-04-13T06:52:00+08:00",1,28,Motion.Visitor.Flock);
                 Render("fall","2026-10-24T14:45:00+08:00",1,31,Motion.Visitor.Ducks);

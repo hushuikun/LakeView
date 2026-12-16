@@ -15,6 +15,7 @@ internal sealed class GpuScene : IDisposable
     readonly IntPtr window;
     IntPtr dc, context;
     readonly Size size;
+    internal Size SceneSize { get; private set; }
     uint program, fbo, sceneTexture, motionTexture, previewBuffer;
     readonly Dictionary<string,int> locations = new Dictionary<string,int>();
     readonly Bitmap overlay;
@@ -81,6 +82,7 @@ internal sealed class GpuScene : IDisposable
                 using(var bmp=new Bitmap(stream))
                     Upload(Texture(i,bmp.Size,i==0),bmp);
             }
+            SceneSize=size;
             sceneTexture=Texture(3,size,false);
             fbo=Target(sceneTexture);
             if(preview) previewBuffer=Target(Texture(3,size,false));
@@ -185,7 +187,7 @@ internal sealed class GpuScene : IDisposable
         glEnd();
     }
 
-    internal void Draw(Sky sky,Motion movement,double t,double travel)
+    internal void Draw(Sky sky,Motion movement,double t,double travel,RenderQuality quality=RenderQuality.High)
     {
         MakeCurrent();
         var w=sky.Weather;
@@ -245,12 +247,25 @@ internal sealed class GpuScene : IDisposable
         Four("air",Landscape.Overcast(w),sky.Warmth,sky.Dawn,sky.Wind);
         Four("conditions",w!=null&&w.Rain?1:0,w!=null&&w.Fog?1:0,w!=null&&w.weather_code>=95?1:0,sky.Limb*Sky.Rad);
         Four("clock",t,travel,animated?1:0,1.0*size.Width/size.Height);
-        Four("screen",size.Width,size.Height,0,0);
+        // Scale only the distant scene sampled by the sky and lake. Composite the
+        // water, fishing tackle, shore and wildlife at the native viewport.
+        var target=RenderOptions.Resolution(size,quality);
         active(0x84C3);
-        glBindTexture(0x0DE1,0);
         bind(0x8D40,fbo);
+        if(target!=SceneSize)
+        {
+            glBindTexture(0x0DE1,sceneTexture);
+            glTexImage2D(0x0DE1,0,0x8058,target.Width,target.Height,0,0x80E1,0x1401,IntPtr.Zero);
+            if(check(0x8D40)!=0x8CD5) throw new InvalidOperationException("Incomplete scene target");
+            SceneSize=target;
+        }
+        glBindTexture(0x0DE1,0);
+        Four("starGrid",size.Width,(size.Height+1)/2,0,0);
+        Four("screen",target.Width,target.Height,0,0);
+        glViewport(0,0,target.Width,target.Height);
         Quad(-.29f);
         bind(0x8D40,previewBuffer);
+        glViewport(0,0,size.Width,size.Height);
         glBindTexture(0x0DE1,sceneTexture);
         Four("screen",size.Width,size.Height,1,0);
         Quad(-1);

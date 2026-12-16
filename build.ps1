@@ -50,7 +50,7 @@ try {
         $options += "/resource:$path,$([IO.Path]::GetFileName($path))"
     }
     $sources = @(
-        'src\App\Ui.cs','src\App\BiteAlerts.cs',
+        'src\App\Ui.cs','src\App\RenderOptions.cs','src\App\BiteAlerts.cs',
         'src\Weather\Cities.cs','src\Weather\ForecastModel.cs','src\Weather\WindowsLocation.cs','src\Weather\WeatherDialog.cs',
         'src\App\Bootstrap.cs','src\App\DesktopCoverage.cs','src\App\SceneOptions.cs','src\Weather\DesktopWeather.cs',
         'src\Fishing\Fishing.cs','src\Fishing\FishDialog.cs',
