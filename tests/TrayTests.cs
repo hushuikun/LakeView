@@ -114,6 +114,8 @@ internal static class TrayTests
     {
         try
         {
+            if (args.Length>1) System.Threading.Thread.CurrentThread.CurrentUICulture =
+                System.Globalization.CultureInfo.GetCultureInfo(args[1]);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             using (var weather = new DesktopWeather(Path.GetTempPath(), false))
@@ -128,6 +130,11 @@ internal static class TrayTests
                 item.PerformClick();
                 ok &= Inspect<WeatherDialog>("again");
                 var first = Application.OpenForms.OfType<WeatherDialog>().Single();
+                using (var preview = new Bitmap(first.Width, first.Height))
+                {
+                    first.DrawToBitmap(preview,new Rectangle(Point.Empty,preview.Size));
+                    preview.Save(Path.Combine(Application.StartupPath,"weather-"+System.Globalization.CultureInfo.CurrentUICulture.Name+".png"));
+                }
                 ShowWindow(first.Handle, 0);
                 item.PerformClick();
                 ok &= Inspect<WeatherDialog>("restore-hidden");

@@ -1,94 +1,150 @@
 using System;
-using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 
 internal static class WeatherTests
 {
-    // Minimal responses captured from Open-Meteo on 2026-12-04: the short name
-    // omits the Hunan capital, while its full name returns the correct city.
-    private const string Town = "{\"id\":8400146,\"name\":\"长沙\",\"admin1\":\"重庆市\",\"admin2\":\"重庆市\",\"country\":\"中国\",\"latitude\":30.99997,\"longitude\":108.30463,\"feature_code\":\"PPLA4\",\"population\":47170}";
-    private const string Capital = "{\"id\":1815577,\"name\":\"长沙市\",\"admin1\":\"湖南\",\"admin2\":\"长沙市\",\"country\":\"中国\",\"latitude\":28.19874,\"longitude\":112.97087,\"feature_code\":\"PPLA\",\"population\":3093980}";
-    private const string London = "{\"id\":2643743,\"name\":\"London\",\"country\":\"United Kingdom\",\"latitude\":51.50853,\"longitude\":-0.12574}";
-    private const string Invalid = "{\"name\":\"无效城市\",\"latitude\":181,\"longitude\":0}";
+    static void Check(bool ok, string name)
+    {
+        if (!ok) throw new Exception("Weather: "+name);
+    }
 
     private sealed class Responses : HttpMessageHandler
     {
-        internal readonly List<string> Queries = new List<string>();
-        internal Func<string, string> Reply;
+        internal DateTimeOffset Now;
+        internal int Calls;
+        internal HttpStatusCode Status = HttpStatusCode.OK;
+        internal bool Conditional;
+        internal string Path;
+        internal TaskCompletionSource<HttpResponseMessage> Blocked;
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            string query = request.RequestUri.Query.TrimStart('?').Split('&').Single(p => p.StartsWith("name=")).Substring(5);
-            query = Uri.UnescapeDataString(query);
-            Queries.Add(query);
-            string body = Reply(query);
-            return Task.FromResult(new HttpResponseMessage(body == null ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK) {
-                Content = new StringContent(body ?? "unavailable", Encoding.UTF8, "application/json")
-            });
+            Check(request.RequestUri.Host == "api.met.no" && request.RequestUri.Scheme=="https","host");
+            Check(request.Headers.UserAgent.ToString().Contains("hushuikun/LakeView"),"identification");
+            Path = request.RequestUri.Query;
+            Calls++;
+            Conditional = request.Headers.IfModifiedSince.HasValue;
+            if (Blocked != null) return Blocked.Task;
+            var body = new { properties = new { timeseries = Enumerable.Range(0,36).Select(i =>
+                new {
+                    time=Now.AddHours(i).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ",CultureInfo.InvariantCulture),
+                    data=new {
+                        instant=new { details=new {air_temperature=10+i,wind_speed=5,cloud_area_fraction=10+i} },
+                        next_1_hours=new {summary=new {symbol_code="rainshowers_day"}, details=new { precipitation_amount=2 } }
+                    }
+                }).ToArray()
+            }};
+            var response = new HttpResponseMessage(Status) {
+                Content=new StringContent(new JavaScriptSerializer().Serialize(body))
+            };
+            response.Content.Headers.LastModified=Now.AddMinutes(-30);
+            response.Content.Headers.Expires=Now.AddHours(4);
+            return Task.FromResult(response);
         }
     }
 
-    private static string Cities(params string[] entries) { return "{\"results\":[" + String.Join(",", entries) + "]}"; }
-    private static void Check(bool passes, string message) { if (!passes) throw new InvalidOperationException(message); }
-    private static WeatherCity[] Search(string query, Responses handler)
+    private static void International()
     {
-        using (var weather = new DesktopWeather(Path.GetTempPath(), false, handler))
-            return weather.FindCities(query).GetAwaiter().GetResult();
-    }
-
-    private static void Offline()
-    {
-        var source = new Responses { Reply = q => q == "长沙市" ? Cities(Capital) : Cities(Town) };
-        var found = Search("长沙", source);
-        Check(found.Length == 2 && found[0].admin1 == "湖南", "FAIL: searching 长沙 must offer 湖南长沙 first and retain the other town.");
-        Check(found[0].latitude == 28.19874 && found[0].longitude == 112.97087, "Wrong coordinates selected.");
-        Check(source.Queries.Contains("长沙") && source.Queries.Contains("长沙市"), "The actual search must query the full city name too.");
-        Check(found[0].ToString() == "长沙市 · 湖南 · 中国", "The city label repeats the same district.");
-        Check(new WeatherCity { name = "同名镇", admin1 = "示例省", admin2 = "示例市" }.ToString() == "同名镇 · 示例省 · 示例市",
-            "Same-named towns need administrative context.");
-
-        source = new Responses { Reply = q => Cities(Capital, Capital, Invalid) };
-        found = Search("长沙市", source);
-        Check(found.Length == 1 && source.Queries.SequenceEqual(new[] { "长沙市" }), "Full city names must be deduplicated without a doubled suffix.");
-        source = new Responses { Reply = q => Cities(Capital, Town) };
-        Check(Search("长沙", source).Length == 2, "Merge must remove duplicate results across both queries.");
-
-        source = new Responses { Reply = q => q == "长沙市" ? null : Cities(Town) };
-        Check(Search("长沙", source).Single().admin1 == "重庆市", "An unavailable supplementary lookup must retain original matches.");
-        source = new Responses { Reply = q => q == "长沙市" ? Cities(Capital) : null };
-        Check(Search("长沙", source).Single().admin1 == "湖南", "An unavailable original lookup must retain supplementary matches.");
-        source = new Responses { Reply = q => null };
-        bool failed = false;
-        try { Search("长沙", source); } catch (HttpRequestException) { failed = true; }
-        Check(failed, "Total service failure must be reported instead of pretending there are no cities.");
-
-        source = new Responses { Reply = q => Cities(London) };
-        Check(Search(" London ", source).Length == 1 && source.Queries.SequenceEqual(new[] { "London" }), "Non-Chinese searches must remain unchanged and trimmed.");
-        source = new Responses { Reply = q => "{}" };
-        Check(Search("长沙", source).Length == 0, "An empty result should remain empty.");
-        Console.WriteLine("PASS: Chinese city names, ranking, labels, deduplication, partial failures and non-Chinese searches.");
-    }
-
-    private static void Live()
-    {
-        using (var weather = new DesktopWeather(Path.GetTempPath(), false))
+        var thread=Thread.CurrentThread;
+        var culture=thread.CurrentUICulture;
+        try
         {
-            var found = weather.FindCities("长沙").GetAwaiter().GetResult();
-            Check(found.Length > 0 && found[0].admin1 == "湖南" && Math.Abs(found[0].latitude - 28.19874) < 0.01,
-                "FAIL: the live search must place 湖南长沙 first.");
-            foreach (var city in found.Take(5)) Console.WriteLine(city + " @ " + city.latitude + "," + city.longitude);
-            Console.WriteLine("PASS: live 长沙 search.");
+            thread.CurrentUICulture=CultureInfo.GetCultureInfo("zh-CN");
+            Check(Cities.Search("长沙")[0].ToString()=="长沙市 · 湖南 · 中国","Changsha");
+            thread.CurrentUICulture=CultureInfo.GetCultureInfo("zh-TW");
+            Check(Cities.Search("長沙")[0].name=="長沙市","traditional name");
+            thread.CurrentUICulture=CultureInfo.GetCultureInfo("fr-FR");
+            Check(Cities.Search("Changsha")[0].name=="Changsha","English fallback");
+            Check(Cities.Search("東京")[0].id==1850147,"Tokyo");
+            Check(Cities.Search("Москва")[0].id==524901,"Moscow");
+            Check(Cities.Search("القاهرة")[0].id==360630,"Cairo");
+            Check(Cities.Search("서울")[0].id==1835848,"Seoul");
+            Check(Cities.Search("Sao Paulo")[0].id==3448439,"accent fallback");
+            Check(Cities.Nearby(-33.8688,151.2093).Any(c=>c.id==2147714),"Sydney");
+            var fiji=Cities.Nearby(-16.8,179.95);
+            Check(fiji.Length>0 && fiji.All(c=>Math.Abs(c.longitude)>176),"dateline");
+            Check(Cities.Search("not-a-place-02938457").Length==0,"no results");
         }
+        finally { thread.CurrentUICulture=culture; }
+        Console.WriteLine("PASS: multilingual offline city search, fallback and nearest cities");
     }
 
     internal static int Main(string[] args)
     {
-        try { Offline(); if (args.Contains("--live")) Live(); return 0; }
-        catch (Exception error) { Console.Error.WriteLine(error.Message); return 1; }
+        International();
+        // Resolve the WinRT geolocation method without requesting the user's location.
+        var method=typeof(WindowsLocation).GetMethod("Nearby",System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+        var asyncType=((System.Runtime.CompilerServices.AsyncStateMachineAttribute)Attribute.GetCustomAttribute(
+            method,typeof(System.Runtime.CompilerServices.AsyncStateMachineAttribute))).StateMachineType;
+        var body=asyncType.GetMethod("MoveNext",System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+        System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(body.MethodHandle);
+        var jan = new DateTimeOffset(2026,1,10,0,0,0,TimeSpan.Zero);
+        var july = jan.AddMonths(6);
+        var input = new Responses { Now=jan };
+        string root=Path.Combine("dist","diagnostics",Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var legacy = Cities.Find(1815577);
+        File.WriteAllText(Path.Combine(root,"weather-location.json"),
+            "{\"id\":1815577,\"name\":\"Changsha\",\"latitude\":28.19874,\"longitude\":112.97087}");
+        using (var app=new DesktopWeather(root,true,input,()=>input.Now))
+        {
+            Check(app.City.id==legacy.id && !app.Online,"opt-in migration");
+            app.RefreshIfDue().GetAwaiter().GetResult();
+            Check(!app.At(jan).FromMet && input.Calls==0,"offline privacy");
+            app.SetCity(Cities.Find(5128581),false);
+            Check(app.CityTime(jan).Offset.TotalHours==-5 && app.CityTime(july).Offset.TotalHours==-4,"NY DST");
+            app.SetCity(Cities.Find(2147714),false);
+            Check(app.CityTime(jan).Offset.TotalHours==11 && app.CityTime(july).Offset.TotalHours==10,"Sydney DST");
+            Check(app.At(jan).current.temperature_2m>app.At(july).current.temperature_2m,"southern seasons");
+            app.SetCity(Cities.Find(1261481),false);
+            Check(app.CityTime(jan).Offset.TotalMinutes==330,"India");
+            app.SetCity(legacy,true);
+            app.RefreshIfDue().GetAwaiter().GetResult();
+            Check(input.Path=="?lat=28.20&lon=112.97","city precision");
+            var f=app.At(jan.AddMinutes(30));
+            Check(f.FromMet && f.current.Rain && f.current.temperature_2m==10.5 && f.current.wind_speed_10m==18,"forecast conversion");
+            app.SetCity(legacy,true);
+            app.RefreshIfDue().GetAwaiter().GetResult();
+            Check(input.Calls==1,"same city");
+        }
+        input=new Responses { Now=jan.AddMinutes(235) };
+        using (var app=new DesktopWeather(root,true,input,()=>input.Now))
+        {
+            app.RefreshIfDue().GetAwaiter().GetResult();
+            Check(input.Calls==0 && app.At(input.Now).FromMet,"restart and Expires");
+            input.Status=HttpStatusCode.NotModified;
+            input.Now=jan.AddHours(5);
+            app.RefreshIfDue().GetAwaiter().GetResult();
+            Check(input.Conditional && !app.Failed && app.At(input.Now).FromMet,"conditional 304");
+            input.Status=(HttpStatusCode)429;
+            input.Now=jan.AddHours(10);
+            app.RefreshIfDue().GetAwaiter().GetResult();
+            Check(app.Failed && app.At(input.Now).FromMet,"preserve good data");
+            app.SetCity(Cities.Find(2147714),true);
+            app.RefreshIfDue().GetAwaiter().GetResult();
+            Check(input.Calls==2 && !app.At(input.Now).FromMet,"global throttle");
+            input.Now=jan.AddHours(20);
+            input.Blocked=new TaskCompletionSource<HttpResponseMessage>();
+            var pending=app.RefreshIfDue();
+            app.SetCity(legacy,false);
+            input.Blocked.SetResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            pending.GetAwaiter().GetResult();
+            Check(!app.Online && !app.Failed && !app.At(input.Now).FromMet,"late response");
+            app.SetCity(null,false);
+            Check(app.City==null && !app.At(jan).FromMet,"clear");
+        }
+        Check(ForecastModel.Code("heavyrainandthunder",99,4,21)==95 &&
+            ForecastModel.Code("snowshowers_night",90,1,-4)==73 &&
+            ForecastModel.Code("fog",88,0,2)==45,"symbols");
+        Check(ForecastModel.Sample(new WeatherReading[0],0)==null,"empty");
+        Console.WriteLine("PASS: DST, opt-in, hourly data, units, cache, provider backoff and city switches");
+        return 0;
     }
 }

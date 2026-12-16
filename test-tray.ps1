@@ -3,13 +3,19 @@ $compiler = "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 Push-Location $PSScriptRoot
 try {
     [void][IO.Directory]::CreateDirectory("$PSScriptRoot\dist")
+    $framework = Split-Path $compiler
+    $metadata = "$env:SystemRoot\System32\WinMetadata"
     $options = @(
+        "/r:$framework\System.Runtime.dll","/r:$metadata\Windows.Foundation.winmd","/r:$metadata\Windows.Devices.winmd",
+        '/resource:vendor\cities.gz,cities.gz','/resource:vendor\WEATHER-NOTICE.txt,WEATHER-NOTICE.txt',
+        '/resource:vendor\UNICODE-LICENSE.txt,UNICODE-LICENSE.txt',
         '/nologo','/codepage:65001','/target:winexe','/out:dist\TrayTests.exe',
         '/r:System.Web.Extensions.dll','/r:System.Net.Http.dll',
         '/resource:assets\fish.png,fish.png','/resource:assets\fish.txt,fish.txt',
         '/resource:assets\fishing-banner.jpg,fishing-banner.jpg'
     )
     $sources = @(
+        'src\Weather\Cities.cs','src\Weather\ForecastModel.cs','src\Weather\WindowsLocation.cs','src\Weather\WeatherDialog.cs',
         'tests\TrayTests.cs','src\Fishing\Fishing.cs','src\Fishing\FishDialog.cs',
         'src\Weather\DesktopWeather.cs','src\Weather\WeatherSettings.cs',
         'src\App\SceneOptions.cs','src\App\SceneDialog.cs'

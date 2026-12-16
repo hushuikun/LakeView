@@ -20,7 +20,7 @@
 | `.\build.ps1 -Test` | 离线天气、日月、星表、动物、场景设置、垂钓逻辑和软件绘制 |
 | `.\build.ps1 -Test -Gpu` | 在有 OpenGL 支持的桌面上验证动态渲染、浮漂、纯湖景与雷雨 |
 | `.\test-tray.ps1` | 短暂显示测试窗口，检查隐藏和正常启动时的天气、场景与钓鱼面板 |
-| `.\build.ps1 -Test -Live` | 额外连接天气服务，需要先在湖光中选好城市 |
+| `.\build.ps1 -Test -Live` | 使用独立的长沙城市中心测试档，优先使用有效缓存。首次使用前由负责人阅读、理解并接受 [MET 服务条款](https://docs.api.met.no/doc/TermsOfService) |
 
 手动测试桌面挂载时可以运行 `.\dist\LakeView.exe --verify`。程序将短暂挂载到桌面，约 12 秒后退出。报告 `dist/desktop-check.txt` 可能含有当地城市和显卡名称，分享前请检查内容。
 
@@ -47,6 +47,17 @@ python tools/storm-preview.py
 ```
 
 星表转换只需要 Python 标准库。按 [HYG 数据说明](../vendor/HYG-NOTICE.txt) 取得原始 4.0 压缩表后，运行 `python tools/catalog.py dist/hygdata_v40.csv.gz`。工具会重写 `vendor/HYG.bin`。
+
+## 城市与天气
+
+构建引用系统 Windows Runtime 元数据 `Windows.Devices.winmd`、`Windows.Foundation.winmd`。在 Windows x64 上运行 64 位 PowerShell。运行定位需用户主动点击并获得系统授权。离线回归不会请求设备位置。
+
+重建城市库时，在 Windows 上将以下文件放在 `dist/city-source/`，运行 `python tools/cities.py` 后检查地名、ID、时区和语言测试。构建和运行无需下载原始数据。
+
+- [GeoNames dump](https://download.geonames.org/export/dump/) 中的 `cities5000.zip`、`countryInfo.txt`、`admin1CodesASCII.txt`
+- [CLDR windowsZones.xml](https://raw.githubusercontent.com/unicode-org/cldr/main/common/supplemental/windowsZones.xml)，更新时同步核对 [Unicode 许可](../vendor/UNICODE-LICENSE.txt)
+
+联网测试和实际运行均须遵循 MET 缓存要求，避免同一位置重复请求。客户端本地限流不能保证所有设备的总速率。大规模发行前评估峰值流量，接近每秒 20 次前先与提供方协商或调整分发方式。不要在公开报告中附带玩家的位置、缓存文件或个人配置。
 
 ## 提交前
 

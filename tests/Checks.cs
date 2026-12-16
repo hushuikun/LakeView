@@ -453,11 +453,12 @@ internal static class Checks
         Check(kinds.Count == 3 && !kinds.Contains(Motion.Visitor.None), "random encounters");
         if (args.Contains("--live"))
         {
-            using (var service = new DesktopWeather(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LakeView"), true))
+            using (var service = new DesktopWeather(Path.Combine("dist","live-test"), true))
             {
+                service.SetCity(Cities.Find(1815577),true);
                 service.RefreshIfDue().GetAwaiter().GetResult();
                 var forecast = service.At(DateTimeOffset.UtcNow);
-                Check(forecast != null, "live weather");
+                Check(forecast.FromMet, "live MET weather unavailable or outside the hourly forecast window");
                 Check(!service.EstimatedZone, "city timezone");
                 Console.WriteLine("City offset: " + service.CityTime(DateTimeOffset.UtcNow).Offset);
                 Check(forecast.current.wind_speed_10m.HasValue && forecast.current.temperature_2m.HasValue, "live wind and temperature");

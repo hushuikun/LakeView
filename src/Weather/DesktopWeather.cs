@@ -1,5 +1,4 @@
 using System;
-using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -7,10 +6,11 @@ using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
-using System.Windows.Forms;
 
 internal sealed class WeatherCity
 {
+    public string zone { get; set; }
+    public bool sync { get; set; }
     public int id { get; set; }
     public string name { get; set; }
     public string admin1 { get; set; }
@@ -41,190 +41,232 @@ internal sealed class WeatherReading
     {
         get
         {
-            if (weather_code >= 95) return "雷雨";
-            if (Snow) return "降雪";
-            if (Rain) return "降雨";
-            if (Fog) return "雾";
-            if (weather_code == 0) return "晴";
-            return weather_code == 3 ? "阴" : "多云";
+            if (weather_code >= 95) return WeatherText.T("雷雨","雷雨","Thunderstorms");
+            if (Snow) return WeatherText.T("降雪","降雪","Snow");
+            if (Rain) return WeatherText.T("降雨","降雨","Rain");
+            if (Fog) return WeatherText.T("雾","霧","Fog");
+            if (weather_code == 0) return WeatherText.T("晴","晴","Clear");
+            return weather_code == 3 ? WeatherText.T("阴","陰","Overcast") : WeatherText.T("多云","多雲","Cloudy");
         }
     }
 }
 
 internal sealed class WeatherForecast
 {
-    public int? utc_offset_seconds { get; set; }
+    internal bool FromMet;
+    internal long Updated;
     public WeatherReading current { get; set; }
 }
 
 internal sealed class DesktopWeather : IDisposable
 {
-    private sealed class CityResults
+    private sealed class Cache
     {
-        public WeatherCity[] results { get; set; }
-        internal Exception Error;
+        public string Key { get; set; }
+        public long Updated { get; set; }
+        public long Due { get; set; }
+        public long Modified { get; set; }
+        public int Errors { get; set; }
+        public bool Deprecated { get; set; }
+        public WeatherReading[] Hours { get; set; }
     }
 
-    private readonly string locationFile;
+    private readonly string locationFile, cacheRoot;
     private readonly HttpClient http;
+    private readonly Random jitter = new Random();
+    private readonly Func<DateTimeOffset> clock;
     private readonly JavaScriptSerializer json = new JavaScriptSerializer();
-    private DateTimeOffset nextRequest;
-    private bool refreshing;
-    private bool disposed;
-    private WeatherForecast forecast;
+    private TimeZoneInfo zone;
+    private Cache cache;
+    private bool refreshing, disposed;
+    private long pausedUntil;
+    private int generation;
+    private long nextCityRequest;
     internal WeatherCity City { get; private set; }
     internal event Action Changed;
-    internal bool Failed { get; private set; }
+    internal bool Online { get { return City != null && City.sync; } }
+    internal bool Failed { get { return cache != null && cache.Errors > 0; } }
+    internal bool EstimatedZone { get { return City != null && zone == null; } }
 
-    internal DesktopWeather(string folder, bool useSavedCity, HttpMessageHandler handler = null)
+    internal DesktopWeather(string folder, bool useSavedCity, HttpMessageHandler handler = null, Func<DateTimeOffset> utcNow = null)
     {
-        http = handler == null ? new HttpClient() : new HttpClient(handler);
-        http.Timeout = TimeSpan.FromSeconds(12);
+        clock = utcNow ?? (() => DateTimeOffset.UtcNow);
+        http = new HttpClient(handler ?? new HttpClientHandler {
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+            AllowAutoRedirect = true
+        });
+        http.Timeout = TimeSpan.FromSeconds(14);
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("LakeView/0.2 (https://github.com/hushuikun/LakeView)");
         ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         locationFile = Path.Combine(folder, "weather-location.json");
+        cacheRoot = Path.Combine(folder, "forecast-v2");
+        pausedUntil = Read<long>(Path.Combine(cacheRoot,"cooldown.json"));
         if (!useSavedCity) return;
-        string source = locationFile;
-        if (!File.Exists(source))
-        {
-            string root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            foreach (string app in new[] { "CyberPlants", "YejianDesktop" })
-            {
-                string previous = Path.Combine(root, app, "weather-location.json");
-                if (File.Exists(previous)) { source = previous; break; }
-            }
-        }
-        try
-        {
-            if (File.Exists(source))
-            {
-                var saved = json.Deserialize<WeatherCity>(File.ReadAllText(source));
-                if (ValidCity(saved)) City = saved;
-            }
-        }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-        catch (ArgumentException) { }
-        catch (InvalidOperationException) { }
+        var saved = Read<WeatherCity>(locationFile);
+        if (saved == null || String.IsNullOrWhiteSpace(saved.name) || !(Math.Abs(saved.latitude)<=90 && Math.Abs(saved.longitude)<=180)) return;
+        var match = Cities.Find(saved.id);
+        // Legacy settings keep their city, but sharing with a new provider is opt-in.
+        if (match != null) match.sync = saved.sync;
+        else saved.sync = false;
+        Select(match ?? saved);
     }
 
-    internal WeatherForecast At(DateTimeOffset now)
+    private T Read<T>(string path)
     {
-        return forecast != null && Math.Abs(now.ToUnixTimeSeconds() - (double)forecast.current.time) <= 90 * 60 ? forecast : null;
+        try { if (File.Exists(path)) return json.Deserialize<T>(File.ReadAllText(path)); }
+        catch (Exception e)
+        {
+            if (!(e is IOException || e is UnauthorizedAccessException || e is ArgumentException ||
+                e is InvalidOperationException || e is FormatException || e is OverflowException)) throw;
+        }
+        return default(T);
     }
 
-    internal bool EstimatedZone { get { return City != null && (forecast == null || !forecast.utc_offset_seconds.HasValue); } }
+    private void Write(string path, object value)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        string temp = path+".next";
+        File.WriteAllText(temp, json.Serialize(value));
+        if (File.Exists(path)) File.Replace(temp,path,null);
+        else File.Move(temp,path);
+    }
+
+    private bool SaveCache(string name, object record)
+    {
+        try { Write(Path.Combine(cacheRoot,name+".json"),record); return true; }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
 
     internal DateTimeOffset CityTime(DateTimeOffset now)
     {
         if (City == null) return now.ToLocalTime();
-        int seconds = EstimatedZone ? (int)Math.Round(City.longitude / 15) * 3600 : forecast.utc_offset_seconds.Value;
-        return now.ToOffset(TimeSpan.FromMinutes(Math.Max(-840, Math.Min(840, seconds / 60))));
+        if (zone != null) return TimeZoneInfo.ConvertTime(now,zone);
+        return now.ToOffset(TimeSpan.FromHours(Math.Round(City.longitude/15)));
     }
 
-    private static bool ValidCity(WeatherCity city)
+    internal Task<WeatherCity[]> FindCities(string query)
     {
-        return city != null && !String.IsNullOrWhiteSpace(city.name) && city.latitude >= -90 && city.latitude <= 90 && city.longitude >= -180 && city.longitude <= 180;
+        return Task.Run(() => Cities.Search(query));
     }
 
-    internal async Task<WeatherCity[]> FindCities(string query)
+    internal void SetCity(WeatherCity city, bool online)
     {
-        query = (query ?? "").Trim();
-        if (query.Length < 2) return new WeatherCity[0];
-        // Two-character names are exact matches at the provider: 长沙 omits
-        // 长沙市. Search the usual Chinese city suffix as well, without a fixed
-        // city/coordinate table that would become stale or miss other cities.
-        bool chineseName = query.Length <= 8 && query.All(c => c >= '\u3400' && c <= '\u9fff') &&
-            !new[] { "市", "区", "县", "镇", "乡", "省" }.Any(suffix => query.EndsWith(suffix, StringComparison.Ordinal));
-        var queries = chineseName ? new[] { query, query + "市" } : new[] { query };
-        var replies = await Task.WhenAll(queries.Select(SearchCityName));
-        if (replies.All(reply => reply.Error != null)) throw replies[0].Error;
-        return replies.SelectMany(reply => reply.results ?? new WeatherCity[0]).Where(ValidCity)
-            .OrderByDescending(city => String.Equals(CityNameKey(city.name), CityNameKey(query), StringComparison.OrdinalIgnoreCase))
-            .ThenByDescending(city => CityPriority(city.feature_code)).ThenByDescending(city => city.population ?? 0)
-            .GroupBy(city => city.id > 0 ? "id:" + city.id.ToString(CultureInfo.InvariantCulture) :
-                city.latitude.ToString("R", CultureInfo.InvariantCulture) + "," + city.longitude.ToString("R", CultureInfo.InvariantCulture))
-            .Select(group => group.First()).Take(32).ToArray();
-    }
-
-    private async Task<CityResults> SearchCityName(string query)
-    {
-        try
-        {
-            string result = await http.GetStringAsync("https://geocoding-api.open-meteo.com/v1/search?count=32&language=zh&name=" + Uri.EscapeDataString(query));
-            return new JavaScriptSerializer().Deserialize<CityResults>(result) ?? new CityResults();
-        }
-        catch (Exception error)
-        {
-            if (!(error is HttpRequestException || error is TaskCanceledException || error is ArgumentException || error is InvalidOperationException)) throw;
-            return new CityResults { Error = error };
-        }
-    }
-
-    private static string CityNameKey(string name)
-    {
-        return name.EndsWith("市", StringComparison.Ordinal) ? name.Substring(0, name.Length - 1) : name;
-    }
-
-    private static int CityPriority(string feature)
-    {
-        switch (feature)
-        {
-            case "PPLC": return 6;
-            case "PPLA": return 5;
-            case "PPLA2": return 4;
-            case "PPLA3": return 3;
-            case "PPLA4": return 2;
-            default: return 1;
-        }
-    }
-
-    internal void SetCity(WeatherCity city)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(locationFile));
-        string temporary = locationFile + ".next";
-        File.WriteAllText(temporary, json.Serialize(city));
-        if (File.Exists(locationFile)) File.Replace(temporary, locationFile, null);
-        else File.Move(temporary, locationFile);
-        City = city;
-        forecast = null;
-        Failed = false;
-        nextRequest = DateTimeOffset.MinValue;
+        var selected = city == null ? null : Cities.Find(city.id);
+        if (city != null && selected == null) throw new ArgumentException("Unknown city");
+        if (selected != null) selected.sync = online;
+        Write(locationFile,selected);
+        Select(selected);
         NotifyChanged();
+    }
+
+    private void Select(WeatherCity city)
+    {
+        generation++;
+        City = city;
+        zone = null;
+        if (city != null && !String.IsNullOrEmpty(city.zone))
+        {
+            try { zone = TimeZoneInfo.FindSystemTimeZoneById(city.zone); }
+            catch (TimeZoneNotFoundException) { }
+            catch (InvalidTimeZoneException) { }
+        }
+        cache = null;
+        if (!Online) return;
+        string key = Key(city);
+        var saved = Read<Cache>(Path.Combine(cacheRoot,key+".json"));
+        cache = saved != null && saved.Key == key ? saved : new Cache { Key=key };
+    }
+
+    private static string Key(WeatherCity city)
+    {
+        return String.Format(CultureInfo.InvariantCulture,"lat={0:F2}&lon={1:F2}",city.latitude,city.longitude);
+    }
+
+    internal WeatherForecast At(DateTimeOffset now)
+    {
+        long t = now.ToUnixTimeSeconds();
+        var w = Online && cache != null && cache.Updated>0 && t-cache.Updated <= 48*3600
+            ? ForecastModel.Sample(cache.Hours,t) : null;
+        return new WeatherForecast { current = w ?? ForecastModel.Offline(City,CityTime(now)),
+            FromMet = w != null, Updated = w == null ? 0 : cache.Updated };
+    }
+
+    internal string Source(WeatherForecast f)
+    {
+        if (f.FromMet) return "MET Norway" + (Failed ? WeatherText.T(" · 缓存"," · 快取"," · cached") : "") +
+            (cache.Deprecated ? WeatherText.T(" · 接口待更新"," · 介面待更新"," · API deprecated") : "");
+        if (Online && refreshing) return WeatherText.T("正在同步","正在同步","Updating");
+        return WeatherText.T("离线模拟","離線模擬","Offline simulation");
     }
 
     internal async Task RefreshIfDue()
     {
-        if (disposed || City == null || refreshing || DateTimeOffset.UtcNow < nextRequest) return;
-        var requested = City;
+        var now = clock();
+        long start = now.ToUnixTimeSeconds();
+        if (disposed || !Online || refreshing || start < cache.Due || start < pausedUntil || start < nextCityRequest) return;
+        int request = generation;
+        Cache record = cache;
         refreshing = true;
+        nextCityRequest = start + 10;
+        // Persist the reservation before sending. City switches and restarts must not bypass throttling.
+        record.Due = start + 10800 + jitter.Next(60,601);
         try
         {
-            string endpoint = String.Format(CultureInfo.InvariantCulture,
-                "https://api.open-meteo.com/v1/forecast?latitude={0:F2}&longitude={1:F2}&current=weather_code,cloud_cover,precipitation,temperature_2m,wind_speed_10m&timeformat=unixtime&timezone=auto&forecast_days=1",
-                requested.latitude, requested.longitude);
-            var received = json.Deserialize<WeatherForecast>(await http.GetStringAsync(endpoint));
-            if (received == null || received.current == null || received.current.time <= 0 ||
-                Math.Abs(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - (double)received.current.time) > 90 * 60)
-                throw new InvalidOperationException("缺少当前天气数据。");
-            if (!disposed && City == requested)
+            if (!SaveCache(record.Key,record)) { record.Errors++; return; }
+            using (var query = new HttpRequestMessage(HttpMethod.Get,
+                "https://api.met.no/weatherapi/locationforecast/2.0/compact?"+record.Key))
             {
-                forecast = received;
-                Failed = false;
-                nextRequest = DateTimeOffset.UtcNow.AddMinutes(15);
+                if (record.Modified > 0 && record.Modified <= start && record.Hours != null)
+                    query.Headers.IfModifiedSince = DateTimeOffset.FromUnixTimeSeconds(record.Modified);
+                using (var response = await http.SendAsync(query))
+                {
+                    long t = clock().ToUnixTimeSeconds();
+                    if (response.Content != null && response.Content.Headers.Expires.HasValue)
+                        record.Due = Math.Max(record.Due,response.Content.Headers.Expires.Value.ToUnixTimeSeconds()+jitter.Next(60,601));
+                    var retry = response.Headers.RetryAfter;
+                    if (retry != null)
+                        record.Due = Math.Max(record.Due, retry.Date.HasValue ? retry.Date.Value.ToUnixTimeSeconds() :
+                            t+(long)retry.Delta.GetValueOrDefault().TotalSeconds);
+                    if ((int)response.StatusCode == 429 || (int)response.StatusCode == 403)
+                    {
+                        pausedUntil = Math.Max(record.Due,t+21600+jitter.Next(600));
+                        SaveCache("cooldown",pausedUntil);
+                    }
+                    if (response.StatusCode != HttpStatusCode.NotModified)
+                    {
+                        response.EnsureSuccessStatusCode();
+                        if (response.Content == null) throw new FormatException("Empty response");
+                        var hours = ForecastModel.Parse(await response.Content.ReadAsStringAsync());
+                        if (ForecastModel.Sample(hours,t) == null) throw new FormatException("Missing hourly forecast");
+                        var changed = response.Content.Headers.LastModified;
+                        record.Hours = hours;
+                        record.Modified = changed.HasValue ? changed.Value.ToUnixTimeSeconds() : 0;
+                        record.Deprecated = (int)response.StatusCode == 203;
+                    }
+                    else if (ForecastModel.Sample(record.Hours,t) == null) throw new FormatException("Expired forecast");
+                    record.Updated = t;
+                    record.Errors = 0;
+                }
             }
         }
-        catch (Exception error)
+        catch (Exception e)
         {
-            if (!(error is HttpRequestException || error is TaskCanceledException || error is ArgumentException || error is InvalidOperationException)) throw;
-            if (!disposed && City == requested)
+            if (!(e is HttpRequestException || e is OperationCanceledException || e is IOException ||
+                e is ArgumentException || e is InvalidOperationException || e is FormatException || e is OverflowException)) throw;
+            record.Errors = Math.Max(1,Math.Min(5,record.Errors+1));
+            record.Due = Math.Max(record.Due,start + (10800L << Math.Min(record.Errors-1,3)) + jitter.Next(600));
+        }
+        finally
+        {
+            refreshing = false;
+            SaveCache(record.Key,record);
+            if (!disposed && Online && cache.Key == record.Key)
             {
-                Failed = true;
-                nextRequest = DateTimeOffset.UtcNow.AddMinutes(2);
+                if (request != generation) cache = record;
+                NotifyChanged();
             }
         }
-        finally { refreshing = false; }
-        if (!disposed && City == requested) NotifyChanged();
-        else if (!disposed && City != null) await RefreshIfDue();
     }
 
     private void NotifyChanged()
@@ -236,94 +278,5 @@ internal sealed class DesktopWeather : IDisposable
     {
         disposed = true;
         http.Dispose();
-    }
-}
-
-internal sealed class WeatherDialog : Form
-{
-    private readonly DesktopWeather weather;
-    private readonly TextBox query = new TextBox { Width = 288, MaxLength = 80 };
-    private readonly Button search = new Button { Text = "搜索", AutoSize = true };
-    private readonly ListBox results = new ListBox { Width = 380, Height = 120, IntegralHeight = false };
-    private readonly Label status = new Label { Width = 380, Height = 44 };
-    private readonly Button apply = new Button { Text = "使用所选城市", AutoSize = true, Enabled = false };
-    private readonly Button off = new Button { Text = "关闭天气同步", AutoSize = true };
-
-    internal WeatherDialog(DesktopWeather weather)
-    {
-        this.weather = weather;
-        Text = "湖光 · 天气与位置";
-        Font = new Font("Microsoft YaHei UI", 9F);
-        ClientSize = new Size(414, 285);
-        AutoScaleMode = AutoScaleMode.Dpi;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        StartPosition = FormStartPosition.CenterScreen;
-        MaximizeBox = false;
-        MinimizeBox = false;
-        var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), AutoScroll = true };
-        panel.Controls.Add(new Label { Text = "搜索城市或地区", Width = 380, Height = 23 });
-        panel.Controls.Add(query);
-        panel.Controls.Add(search);
-        panel.SetFlowBreak(search, true);
-        panel.Controls.Add(results);
-        panel.SetFlowBreak(results, true);
-        panel.Controls.Add(status);
-        panel.Controls.Add(apply);
-        panel.Controls.Add(off);
-        Controls.Add(panel);
-        AcceptButton = search;
-        search.Click += async delegate { await Search(); };
-        apply.Click += delegate { Save(results.SelectedItem as WeatherCity); };
-        off.Click += delegate { Save(null); };
-        results.SelectedIndexChanged += delegate { apply.Enabled = results.SelectedIndex >= 0; };
-        weather.Changed += RefreshStatus;
-        FormClosed += delegate { weather.Changed -= RefreshStatus; };
-        RefreshStatus();
-    }
-
-    private void RefreshStatus()
-    {
-        off.Enabled = weather.City != null;
-        if (weather.City == null) { status.Text = "天气同步未开启。数据来自 Open-Meteo。"; return; }
-        var forecast = weather.At(DateTimeOffset.UtcNow);
-        string detail = forecast == null ? (weather.Failed ? "天气暂不可用，稍后重试" : "正在获取天气") :
-            forecast.current.Description + " · 数据时间 " + weather.CityTime(DateTimeOffset.FromUnixTimeSeconds(forecast.current.time)).ToString("HH:mm") + (weather.Failed ? "（上次获取）" : "");
-        status.Text = weather.City + "\n" + detail + " · Open-Meteo";
-    }
-
-    private async Task Search()
-    {
-        string text = query.Text.Trim();
-        if (text.Length < 2) { status.Text = "请输入至少两个字。"; return; }
-        search.Enabled = false;
-        results.Items.Clear();
-        status.Text = "正在搜索城市…";
-        try
-        {
-            var cities = await weather.FindCities(text);
-            if (IsDisposed) return;
-            results.Items.AddRange(cities);
-            status.Text = cities.Length == 0 ? "没有找到匹配的城市，可试试拼音或英文。" : "请选择城市。";
-        }
-        catch (Exception error)
-        {
-            if (!(error is HttpRequestException || error is TaskCanceledException || error is ArgumentException || error is InvalidOperationException)) throw;
-            if (!IsDisposed) status.Text = "暂时无法搜索城市。请检查网络后重试。";
-        }
-        finally { if (!IsDisposed) search.Enabled = true; }
-    }
-
-    private void Save(WeatherCity city)
-    {
-        try
-        {
-            weather.SetCity(city);
-            Close();
-        }
-        catch (Exception error)
-        {
-            if (!(error is IOException || error is UnauthorizedAccessException)) throw;
-            if (!IsDisposed) status.Text = "无法保存天气设置。";
-        }
     }
 }

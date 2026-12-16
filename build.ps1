@@ -29,7 +29,12 @@ try {
         if ($LASTEXITCODE) { throw 'Map generation failed' }
     }
 
+    $framework = Split-Path $compiler
+    $metadata = "$env:SystemRoot\System32\WinMetadata"
     $options = @(
+        "/r:$framework\System.Runtime.dll","/r:$metadata\Windows.Foundation.winmd","/r:$metadata\Windows.Devices.winmd",
+        '/resource:vendor\cities.gz,cities.gz','/resource:vendor\WEATHER-NOTICE.txt,WEATHER-NOTICE.txt',
+        '/resource:vendor\UNICODE-LICENSE.txt,UNICODE-LICENSE.txt',
         '/nologo','/optimize+','/platform:x64','/codepage:65001',
         '/r:System.Web.Extensions.dll','/r:System.Net.Http.dll',"/r:$framework\netstandard.dll",
         '/r:vendor\astronomy.dll','/resource:vendor\LICENSE.txt,Astronomy.LICENSE.txt'
@@ -43,6 +48,7 @@ try {
         $options += "/resource:$path,$([IO.Path]::GetFileName($path))"
     }
     $sources = @(
+        'src\Weather\Cities.cs','src\Weather\ForecastModel.cs','src\Weather\WindowsLocation.cs','src\Weather\WeatherDialog.cs',
         'src\App\Bootstrap.cs','src\App\SceneOptions.cs','src\Weather\DesktopWeather.cs',
         'src\Fishing\Fishing.cs','src\Fishing\FishDialog.cs',
         'src\Rendering\StarField.cs','src\Rendering\Storm.cs','src\Rendering\GpuScene.cs',
@@ -65,7 +71,7 @@ try {
         if ($LASTEXITCODE) { throw 'Build failed' }
         Write-Output "Built $out\LakeView.exe"
         if ($Package) {
-            $files = "$out\LakeView.exe",'docs\usage.md','vendor\LICENSE.txt','vendor\HYG-NOTICE.txt'
+            $files = "$out\LakeView.exe",'docs\usage.md','docs\weather.en.md','docs\weather.zh-Hant.md','vendor\LICENSE.txt','vendor\HYG-NOTICE.txt','vendor\WEATHER-NOTICE.txt','vendor\UNICODE-LICENSE.txt'
             Compress-Archive -LiteralPath $files -DestinationPath "$out\LakeView-Windows.zip" -Force
             Write-Output "Built $out\LakeView-Windows.zip"
         }
