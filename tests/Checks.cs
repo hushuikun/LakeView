@@ -15,11 +15,12 @@ internal static class Checks
     }
 
     static GpuScene gpu;
-    static Sky Render(string file, string when, int code, double cloud, Motion.Visitor kind, double? sample = null)
+    static Sky Render(string file, string when, int code, double cloud, Motion.Visitor kind, double? sample = null,
+        WaterScene water = WaterScene.Lake, SeasonChoice season = SeasonChoice.Auto, RenderQuality quality = RenderQuality.High)
     {
         var reading = new WeatherReading { weather_code = code, cloud_cover = cloud };
         if (sample.HasValue) reading = new SceneOptions { Weather = code == 95 ? WeatherChoice.Thunder : WeatherChoice.Rain }.Conditions(null);
-        var scene = new Sky(DateTimeOffset.Parse(when), city, reading);
+        var scene = new Sky(DateTimeOffset.Parse(when), city, reading, season, false, water);
         var watch = Stopwatch.StartNew();
         using (var image = new Bitmap(1600, 900, PixelFormat.Format32bppPArgb))
         using (var g = Graphics.FromImage(image))
@@ -35,7 +36,7 @@ internal static class Checks
             }
             else
             {
-                gpu.Draw(scene, movement, t, t*scene.Wind);
+                gpu.Draw(scene, movement, t, t*scene.Wind, quality);
                 using (var result = gpu.Snapshot()) g.DrawImageUnscaled(result, 0, 0);
             }
             Console.WriteLine("{0}: sun {1:F1}/{2:F1} moon {3:F1}/{4:F1} phase {5:P0} {6}ms", file, scene.Sun.Azimuth, scene.Sun.Altitude, scene.Moon.Azimuth, scene.Moon.Altitude, scene.Fraction, watch.ElapsedMilliseconds);
@@ -466,9 +467,75 @@ internal static class Checks
         }
     }
 
+    static void CheckWaters()
+    {
+        var instant=DateTimeOffset.Parse("2026-06-21T08:05:00+08:00");
+        string tag=gpu==null ? "software" : "gpu";
+        var motion=new Motion(77);
+        var hashes=new System.Collections.Generic.HashSet<long>();
+        long original=0;
+        foreach(var water in new[]{WaterScene.Lake,WaterScene.River,WaterScene.Stream,WaterScene.Sea,WaterScene.Lake})
+        {
+            // Alternate order to change the environment with the same gear state.
+            for(int step=0;step<2;step++)
+            {
+                int hour=(step+(int)water)%2;
+                var scene=new Sky(instant.AddHours(hour*13),city,new WeatherReading {weather_code=0,cloud_cover=10},SeasonChoice.Summer,false,water);
+                using(var image=new Bitmap(1600,900,PixelFormat.Format32bppPArgb))
+                using(var g=Graphics.FromImage(image))
+                {
+                    motion.Fishing=hour==0;
+                    if(gpu!=null)
+                    {
+                        gpu.Draw(scene,motion,7,7*scene.Wind);
+                        using(var result=gpu.Snapshot())g.DrawImageUnscaled(result,0,0);
+                    }
+                    else
+                    {
+                        Landscape.Draw(g,image.Size,scene,motion.Fishing);
+                        motion.Draw(g,image.Size,scene,7);
+                    }
+                    if(hour==0)
+                    {
+                        if(gpu!=null)
+                        {
+                            FloatCenter(image);
+                            gpu.Draw(scene,motion,9,9*scene.Wind);
+                            using(var later=gpu.Snapshot())
+                            {
+                                int changed=0;
+                                for(int y=520;y<650;y+=9)
+                                for(int x=550;x<870;x+=11)
+                                    if(Math.Abs(later.GetPixel(x,y).G-image.GetPixel(x,y).G)>2)changed++;
+                                Check(changed>20,"moving water "+water);
+                            }
+                        }
+                        long hash=17;
+                        for(int y=260;y<594;y+=13)
+                            for(int x=4;x<1590;x+=17)hash=unchecked(hash*31+image.GetPixel(x,y).ToArgb());
+                        if(hashes.Count==0)original=hash;
+                        if(hashes.Count==4)Check(original==hash,"restored lake");
+                        else Check(hashes.Add(hash),"distinct land and water "+water);
+                    }
+                    string path="dist/water-"+tag+"-"+water+"-"+hour;
+                    image.Save(path+".png",ImageFormat.Png);
+                    using(var small=new Bitmap(image,800,450))small.Save(path+"-small.png",ImageFormat.Png);
+                }
+            }
+        }
+        Render("water-"+tag+"-autumn","2026-10-12T16:20:00+08:00",1,21,Motion.Visitor.Ducks,
+            null,WaterScene.Stream,SeasonChoice.Autumn,RenderQuality.Balanced);
+        Render("water-"+tag+"-snow","2026-01-15T10:05:00+08:00",73,93,Motion.Visitor.None,
+            null,WaterScene.River,SeasonChoice.Winter,RenderQuality.Economy);
+        Render("water-"+tag+"-storm","2026-07-05T13:30:00+08:00",95,100,Motion.Visitor.None,
+            10,WaterScene.Sea,SeasonChoice.Summer);
+        Console.WriteLine("PASS: four waters, day and night, restore original, "+tag);
+    }
+
     private static void CheckOptions()
     {
         var now = DateTimeOffset.Parse("2026-12-15T01:11:00+08:00");
+        CheckWaters();
         SeasonPreview(now);
         var current = new WeatherReading { weather_code = 63, cloud_cover = 91 };
         var options = new SceneOptions();
@@ -503,9 +570,20 @@ internal static class Checks
         string file = Path.Combine(Path.GetTempPath(), "LakeView-" + Guid.NewGuid() + ".json");
         try
         {
+            File.WriteAllText(file,"{\"Minute\":107}");
+            Check(SceneOptions.Load(file).Water==WaterScene.Lake && SceneOptions.Load(file).Minute==107,"legacy lake preset");
+            File.WriteAllText(file,"{\"Minute\":108,\"Water\":99}");
+            Check(SceneOptions.Load(file).Water==WaterScene.Lake && SceneOptions.Load(file).Minute==108,"unknown water preserves clock");
+            foreach(WaterScene water in Enum.GetValues(typeof(WaterScene)))
+            {
+                var live=new SceneOptions { Water=water };
+                live.Save(file);
+                Check(SceneOptions.Load(file).Water==water && live.Automatic,"live water "+water);
+            }
+            options.Water=WaterScene.River;
             options.Save(file);
             var loaded = SceneOptions.Load(file);
-            Check(loaded.Minute == 720 && loaded.Weather == WeatherChoice.Snow && loaded.Season == SeasonChoice.Winter, "reload settings");
+            Check(loaded.Water==WaterScene.River && loaded.Minute == 720 && loaded.Weather == WeatherChoice.Snow && loaded.Season == SeasonChoice.Winter, "reload settings");
             new SceneOptions().Save(file);
             Check(SceneOptions.Load(file).Automatic, "saved reset");
             File.WriteAllText(file, "{\"Minute\":1440}");

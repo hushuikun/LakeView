@@ -91,6 +91,8 @@ scene.hint	拖动或输入时间即可固定	拖曳或輸入時間即可固定	D
 scene.slider	一天中的分钟	一天中的分鐘	Minute of the day
 scene.weather	天气	天氣	Weather
 scene.season	季节	季節	Season
+scene.water	水域	水域	Waterscape
+scene.waters	湖 · 远山|江 · 长桥|河 · 林湾|海 · 灯塔	湖 · 遠山|江 · 長橋|河 · 林灣|海 · 燈塔	Lake|Wide river|Stream|Sea
 scene.preview	桌面实时预览，取消或关闭可撤销本次调整。	桌面即時預覽，取消或關閉可復原這次調整。	Preview changes live. Cancel or close to undo.
 scene.reset	全部跟随现实	全部跟隨現實	Reset to live
 scene.cancel	取消	取消	Cancel

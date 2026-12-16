@@ -44,11 +44,15 @@
 python -m pip install Pillow numpy
 python tools/icons.py
 python tools/shore.py
+python tools/shore.py --sea
+python tools/waters.py
 .\build.ps1 -Test -Gpu
 python tools/fish-art.py
 ```
 
-`shore.py` 同时绘制带钓具和不带钓具的岸边。`fish-art.py` 读取 `assets/fish.txt`，并使用显卡测试生成的 `dist/day.png` 制作横幅。鱼种编号对应图集位置与存档索引，新增鱼种时要保留已有编号。
+`shore.py` 同时绘制带钓具和不带钓具的岸边，`--sea` 单独生成海岸版本。`waters.py` 生成江、河、海的远景。每幅图为 2048 × 1152 像素，末行红色通道记录各列水线相对第 611 行的偏移，供 OpenGL 和软件渲染计算倒影。
+
+`fish-art.py` 读取 `assets/fish.txt`，并使用显卡测试生成的 `dist/day.png` 制作横幅。鱼种编号对应图集位置与存档索引，新增鱼种时要保留已有编号。
 
 `icons.py` 生成正常和咬钩状态的多尺寸图标及 `dist/tray-preview.png`。托盘测试不读取设备位置，使用内存钓鱼存档。运行 `dist/TrayTests.exe alert en-US` 或 `dist/TrayTests.exe permission zh-TW` 可检查不同语言的卡片和授权窗口。
 

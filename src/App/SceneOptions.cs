@@ -2,11 +2,30 @@ using System;
 using System.IO;
 using System.Web.Script.Serialization;
 
+internal enum WaterScene { Lake, River, Stream, Sea }
 internal enum SeasonChoice { Auto, Spring, Summer, Autumn, Winter }
 internal enum WeatherChoice { Auto, Clear, Cloudy, Overcast, Fog, Rain, Thunder, Snow }
 
 internal sealed class SceneOptions
 {
+    public WaterScene Water { get; set; }
+    internal static string[] WaterNames { get { return Ui.Group("scene.waters"); } }
+    internal static string Shore(WaterScene water, bool fishing)
+    {
+        if(water==WaterScene.Sea) return fishing ? "sea-shore.png" : "sea-bare.png";
+        return fishing ? "shore.png" : "bare.png";
+    }
+    internal static string Panorama(WaterScene water)
+    {
+        switch(water)
+        {
+            case WaterScene.River: return "estuary.png";
+            case WaterScene.Stream: return "stream.png";
+            case WaterScene.Sea: return "coast.png";
+            default: return "woods.png";
+        }
+    }
+
     public int? Minute { get; set; }
     public WeatherChoice Weather { get; set; }
     public SeasonChoice Season { get; set; }
@@ -25,7 +44,11 @@ internal sealed class SceneOptions
                 var value = new JavaScriptSerializer().Deserialize<SceneOptions>(File.ReadAllText(path));
                 if (value != null && !(value.Minute < 0 || value.Minute >= 1440) &&
                     Enum.IsDefined(typeof(WeatherChoice), value.Weather) &&
-                    Enum.IsDefined(typeof(SeasonChoice), value.Season)) return value;
+                    Enum.IsDefined(typeof(SeasonChoice), value.Season))
+                {
+                    if(!Enum.IsDefined(typeof(WaterScene),value.Water)) value.Water=WaterScene.Lake;
+                    return value;
+                }
             }
         }
         catch (Exception e)

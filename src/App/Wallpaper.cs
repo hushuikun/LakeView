@@ -395,7 +395,7 @@ internal sealed partial class Wallpaper : ApplicationContext
         settingsItem.Tag="tray.weather";
         customize.Tag="tray.scene";
         restore.Click += delegate {
-            if (SaveScene(new SceneOptions()) && sceneDialog != null) sceneDialog.Close();
+            if (SaveScene(new SceneOptions { Water=saved.Water }) && sceneDialog != null) sceneDialog.Close();
         };
         menu.Items.Add(restore);
         menu.Items.Add(animals);
@@ -504,11 +504,12 @@ internal sealed partial class Wallpaper : ApplicationContext
         var water=FishingWater.At(weather.City,instant,scene.Season,conditions);
         if(game==null) game=new FishingGame(verify ? null : Path.Combine(folder,"fishing.json"),new Random(),water,FishingGame.Now);
         else game.Water=water;
-        sky = new Sky(instant, observer, conditions, scene.Season, !scene.Minute.HasValue);
+        sky = new Sky(instant, observer, conditions, scene.Season, !scene.Minute.HasValue, scene.Water);
         if (sceneDialog != null) sceneDialog.RefreshClock();
         restore.Enabled = !scene.Automatic || !saved.Automatic;
         string place = weather.City == null ? Ui.S("app.local") : weather.City.name;
         string label = place + " · " + conditions.Description;
+        if(scene.Water!=WaterScene.Lake) label += " · " + SceneOptions.WaterNames[(int)scene.Water];
         if (!scene.Automatic)
         {
             label = (scene != saved ? Ui.S("app.preview") : Ui.S("app.custom"))

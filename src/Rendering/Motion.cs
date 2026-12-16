@@ -92,6 +92,13 @@ internal sealed class Motion
                 double phase = t * (0.8 + noise[i]) + i * 2.4;
                 float x = (float)(230 + 488 * noise[i + 140] + 3 * Math.Sin(phase));
                 float y = (float)(232 + 90 * noise[i + 290]);
+                if(sky.Water==WaterScene.Stream) { y+=16; x+=8*(float)Math.Sin(.43*t+i); }
+                if(sky.Water==WaterScene.River)
+                {
+                    // Drift downstream and wrap only when the glint has faded out.
+                    x+=32*(float)((phase+Math.PI)%(2*Math.PI)-Math.PI);
+                }
+                if(sky.Water==WaterScene.Sea) y+=3*(float)Math.Sin(.94*t+x*.027+i);
                 shimmer.Color = Color.FromArgb((int)((34 + sky.Light * 38) * (1 + Math.Cos(phase))), 255, 250, 219);
                 g.DrawLine(shimmer, x, y, x + 1 + 10 * (float)noise[i + 445], y);
             }
@@ -106,6 +113,7 @@ internal sealed class Motion
                 int sample = (int)(wave % (thunder ? 1880 : 1960)) + i;
                 float x = 215 + (float)noise[sample] * 513;
                 float y = 236 + (float)noise[sample + 11] * 84;
+                if(sky.Water==WaterScene.Stream) y+=14;
                 float age = (float)(wave % 1);
                 float radius = (1 + age * 6) * (y - 204) / 105;
                 ring.Color = Color.FromArgb((int)(145 * (1 - age) * (1 - age)), 238, 249, 252);
@@ -113,13 +121,17 @@ internal sealed class Motion
             }
         }
         double p = duration > 0 ? (t - start) / duration : 0;
-        if (Enabled && Current==Visitor.LeapingFish) Jump(g,t,sky.Light);
+        if (Enabled && Current==Visitor.LeapingFish) Jump(g,t,sky);
         else if (Enabled && Current != Visitor.None)
         {
             var local = g.Save();
             if (direction < 0) { g.TranslateTransform(1000, 0); g.ScaleTransform(-1, 1); }
             if (Current == Visitor.Flock) Flock(g, t, p, aspect, sky.Light);
-            if (Current == Visitor.Ducks) Ducks(g, t, p, aspect, sky.Light);
+            if (Current == Visitor.Ducks)
+            {
+                if(sky.Water==WaterScene.Stream)g.TranslateTransform(77,18);
+                Ducks(g, t, p, aspect, sky.Light);
+            }
             if (Current == Visitor.Fireflies) Fireflies(g, t, p, aspect);
             g.Restore(local);
         }
@@ -282,11 +294,12 @@ internal sealed class Motion
         duration=.32+airtime+1.75;
     }
 
-    private void Jump(Graphics g,double t,double light)
+    private void Jump(Graphics g,double t,Sky sky)
     {
+        double light=sky.Light;
         var frame=g.Save();
         g.ScaleTransform(1000f/1920,420f/1080);
-        g.TranslateTransform(jumpX,jumpY);
+        g.TranslateTransform(jumpX,sky.Water==WaterScene.Stream ? Math.Max(690,jumpY) : jumpY);
         g.ScaleTransform(direction,1);
         double age=t-start-.32;
         float s=sizeFactor;

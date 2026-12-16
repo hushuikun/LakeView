@@ -19,8 +19,9 @@ internal sealed class GpuScene : IDisposable
     uint program, fbo, sceneTexture, motionTexture, previewBuffer;
     readonly Dictionary<string,int> locations = new Dictionary<string,int>();
     readonly Bitmap overlay;
-    uint boltTexture, starTexture, shoreTexture;
-    bool rig=true;
+    uint boltTexture, starTexture, shoreTexture, panoramaTexture;
+    WaterScene? panorama;
+    string shoreName;
     int[] stars;
     Sky starSky;
     double starEpoch;
@@ -76,12 +77,13 @@ internal sealed class GpuScene : IDisposable
             var sampler=Load<SetSampler>("glUniform1i");
             string[] names={"field","relief","grove","reflection","visitors","bolt","starMap","shore"};
             for(int i=0;i<names.Length;i++) sampler(Index(names[i]),i);
-            for(int i=0;i<3;i++)
+            for(int i=0;i<2;i++)
             {
-                using(var stream=Resource(new[]{"noise.png","terrain.png","woods.png"}[i]))
+                using(var stream=Resource(i==0 ? "noise.png" : "terrain.png"))
                 using(var bmp=new Bitmap(stream))
                     Upload(Texture(i,bmp.Size,i==0),bmp);
             }
+            panoramaTexture=Texture(2,new Size(2048,1152),false);
             SceneSize=size;
             sceneTexture=Texture(3,size,false);
             fbo=Target(sceneTexture);
@@ -90,8 +92,7 @@ internal sealed class GpuScene : IDisposable
             motionTexture=Texture(4,overlay.Size,false);
             boltTexture=Texture(5,new Size(Storm.Width,Storm.Height),false);
             starTexture=Texture(6,new Size(size.Width,(size.Height+1)/2),false);
-            using(var stream=Resource("shore.png"))
-            using(var bmp=new Bitmap(stream)) { shoreTexture=Texture(7,bmp.Size,false); Upload(shoreTexture,bmp); }
+            shoreTexture=Texture(7,new Size(1920,540),false);
             glViewport(0,0,size.Width,size.Height);
             CheckError();
         }
@@ -190,6 +191,14 @@ internal sealed class GpuScene : IDisposable
     internal void Draw(Sky sky,Motion movement,double t,double travel,RenderQuality quality=RenderQuality.High)
     {
         MakeCurrent();
+        // Share the existing grove slot. Switching scenes reuses one allocation.
+        if(panorama!=sky.Water)
+        {
+            active(0x84C2);
+            using(var stream=Resource(SceneOptions.Panorama(sky.Water)))
+            using(var bmp=new Bitmap(stream)) Upload(panoramaTexture,bmp);
+            panorama=sky.Water;
+        }
         var w=sky.Weather;
         double visibility=StarField.Visibility(sky);
         if (visibility>0 && sky!=starSky)
@@ -219,17 +228,18 @@ internal sealed class GpuScene : IDisposable
             }
             lastShape=storm.Shape;
         }
-        if(rig!=movement.Fishing)
+        string nextShore=SceneOptions.Shore(sky.Water,movement.Fishing);
+        if(shoreName!=nextShore)
         {
             active(0x84C7);
-            using(var stream=Resource(movement.Fishing ? "shore.png" : "bare.png"))
+            using(var stream=Resource(nextShore))
             using(var bmp=new Bitmap(stream)) Upload(shoreTexture,bmp);
-            rig=movement.Fishing;
+            shoreName=nextShore;
         }
         var pose=movement.FloatPose(sky,t);
-        Four("fishing",rig ? pose.RodEnd.X : -1,pose.RodEnd.Y,pose.Foot.X,pose.Foot.Y);
+        Four("fishing",movement.Fishing ? pose.RodEnd.X : -1,pose.RodEnd.Y,pose.Foot.X,pose.Foot.Y);
         Four("tug",pose.Depth,pose.Lean,pose.Tension,pose.Wake);
-        Four("squall",storm.Gust,storm.Flash,storm.X,0);
+        Four("squall",storm.Gust,storm.Flash,storm.X,(int)sky.Water);
         bool animated=movement.Current!=Motion.Visitor.None || Motion.Falling(sky);
         if(animated)
         {
@@ -263,7 +273,7 @@ internal sealed class GpuScene : IDisposable
         Four("starGrid",size.Width,(size.Height+1)/2,0,0);
         Four("screen",target.Width,target.Height,0,0);
         glViewport(0,0,target.Width,target.Height);
-        Quad(-.29f);
+        Quad(sky.Water==WaterScene.Stream ? -.37f : -.29f);
         bind(0x8D40,previewBuffer);
         glViewport(0,0,size.Width,size.Height);
         glBindTexture(0x0DE1,sceneTexture);

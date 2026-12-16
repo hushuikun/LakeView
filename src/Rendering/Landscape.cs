@@ -118,9 +118,13 @@ internal static class Landscape
             ridge = Mix(ridge, Rgb(0xb45427), scene.Autumn * light * 0.77);
             ridge = Mix(ridge, Rgb(0x7892a4), scene.Frost * light * 0.62);
             if (snow) ridge = Mix(ridge, haze, 0.28);
-            Mountains(g, haze, ridge, light, snow);
-            Lake(g, ridge, haze, light, scene);
+            if(scene.Water==WaterScene.Lake)
+            {
+                Mountains(g, haze, ridge, light, snow);
+                Lake(g, ridge, haze, light, scene);
+            }
             g.Restore(lakeView);
+            if(scene.Water!=WaterScene.Lake) WaterView(g,scene,haze,cover);
             Bank(g, scene, cover, fishing);
             if (weather != null && weather.Fog)
                 Wash(g, new RectangleF(0, 0, 1000, 420), Color.FromArgb(58, haze), Color.FromArgb(169, haze));
@@ -283,6 +287,77 @@ internal static class Landscape
         }
     }
 
+    // Use the same daylight artwork and shoreline profile as OpenGL. Reflect
+    // each column around its own waterline before tinting the whole panorama.
+    private static void WaterView(Graphics g, Sky scene, Color haze, double cover)
+    {
+        bool sea=scene.Water==WaterScene.Sea, stream=scene.Water==WaterScene.Stream;
+        double light=scene.Light;
+        Color water=Mix(Rgb(0x142944),Rgb(sea ? 0x126387 : stream ? 0x296f65 : 0x448494),light);
+        water=Mix(water,haze,.27*cover+.13*scene.Warmth);
+        Wash(g,new RectangleF(0,222,1000,200),Mix(water,haze,sea ? .32 : .57),water);
+        using(var input=typeof(Landscape).Assembly.GetManifestResourceStream(SceneOptions.Panorama(scene.Water)))
+        using(var art=new Bitmap(input))
+        {
+            int w=art.Width,h=art.Height;
+            int[] data=new int[w*h];
+            var bits=art.LockBits(new Rectangle(0,0,w,h),ImageLockMode.ReadWrite,PixelFormat.Format32bppArgb);
+            try
+            {
+                Marshal.Copy(bits.Scan0,data,0,data.Length);
+                int[] edge=new int[w];
+                for(int x=0;x<w;x++)
+                {
+                    edge[x]=611+((data[(h-1)*w+x]>>16)&255);
+                    data[(h-1)*w+x]=0;
+                }
+                double sun=light*(1-.27*cover),warm=scene.Warmth*(1-cover);
+                double red=.09+sun*(.97+.16*warm),green=.16+sun*(.88-.33*warm),blue=.29+sun*(.72-.55*warm);
+                for(int y=0;y<790;y++)
+                for(int x=0;x<w;x++)
+                {
+                    int k=x+y*w,p=data[k];
+                    if(y>=edge[x]) {data[k]=0;continue;}
+                    if(p==0) continue;
+                    int r=(p>>16)&255,v=(p>>8)&255,b=p&255;
+                    bool leaf=v>b+10 && v>=r;
+                    double snow=scene.Snow*(leaf ? .41 : .095);
+                    double lamp=r>215 && r-b>95 && v>94 ? 1-light : 0;
+                    int rr=(int)((r+(leaf ? 83*scene.Autumn+18*scene.Spring : 0))*red+snow*123+lamp*230+3);
+                    int gg=(int)((v+(leaf ? -32*scene.Autumn+22*scene.Spring : 0))*green+snow*131+lamp*132+5);
+                    int bb=(int)(b*blue+snow*144+lamp*41+10);
+                    data[k]=(p&unchecked((int)0xff000000)) | Math.Min(255,rr)<<16 | Math.Max(0,Math.Min(255,gg))<<8 | Math.Min(255,bb);
+                }
+                for(int y=611;y<1020;y++)
+                for(int x=0;x<w;x++)
+                {
+                    int depth=y-edge[x];
+                    if(depth<0 || depth>=295) continue;
+                    int ripple=(samples[(y*173+x/19)&65535]-128)*(3+depth/8)/128;
+                    int p=data[(edge[x]-1-Math.Abs(depth+ripple))*w+x];
+                    int alpha=(int)((uint)p>>24)*(295-depth)/ (sea ? 606 : 433);
+                    data[y*w+x]=(alpha<<24)|(p&0xffffff);
+                }
+                Marshal.Copy(data,0,bits.Scan0,data.Length);
+            }
+            finally {art.UnlockBits(bits);}
+            g.DrawImage(art,new Rectangle(0,0,1000,420));
+        }
+        var rng=new Random(87);
+        using(var pen=new Pen(haze,.54f))
+        for(int k=0;k<1300;k++)
+        {
+            int x=rng.Next(1000), y=rng.Next(224,390);
+            if(stream && y<231+53*Math.Pow(Math.Abs(x-500)/500.0,2))continue;
+            if(sea && y<229)continue;
+            bool shine=Math.Abs(x-(scene.SunStrength>0 ? scene.Sun.X : scene.Moon.X))<(y-210)*.64;
+            int glow=shine ? (int)(113*Math.Max(scene.SunStrength,scene.MoonStrength*scene.Fraction)) : 0;
+            pen.Color=Color.FromArgb(rng.Next(9,sea ? 70 : 42)+glow,glow>0 ? Rgb(0xffe9b0) : haze);
+            g.DrawLine(pen,x,y,x+rng.Next(2,sea ? 34 : 17),y+(stream ? .54f : 0));
+        }
+        if(sea) Glow(g,163,127,22,12,Rgb(0xffcf80),(int)(215*(1-light)));
+    }
+
     private static void Bank(Graphics g, Sky scene, double cover, bool fishing)
     {
         float light = (float)(scene.Light * (1-.26*cover));
@@ -295,7 +370,7 @@ internal static class Landscape
         color.Matrix40 = .10f*snow;
         color.Matrix41 = .12f*snow+.015f;
         color.Matrix42 = .15f*snow+.04f;
-        using (var stream = typeof(Landscape).Assembly.GetManifestResourceStream(fishing ? "shore.png" : "bare.png"))
+        using (var stream = typeof(Landscape).Assembly.GetManifestResourceStream(SceneOptions.Shore(scene.Water,fishing)))
         using (var layer = new Bitmap(stream))
         using (var tint = new ImageAttributes())
         {

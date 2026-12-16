@@ -11,6 +11,10 @@ uniform vec4 sun, moon, air, season, conditions, clock, screen, squall, starligh
 #define rain conditions.x
 #define fog conditions.y
 #define storm conditions.z
+#define originalLake (squall.w<.5)
+#define wideRiver (squall.w>.5 && squall.w<1.5)
+#define brook (squall.w>1.5 && squall.w<2.5)
+#define sea (squall.w>2.5)
 #define time clock.x
 #define drift clock.y
 #define aspect clock.w
@@ -242,6 +246,7 @@ float smoke(vec2 p,float x) {
 }
 
 vec3 heightMap(vec2 p) {
+    if(!originalLake) return vec3(texture2D(grove,vec2(p.x,p.y*horizon/line)).a);
     return texture2D(relief,vec2(p.x,(p.y-.635)*1.21+.635)).rgb;
 }
 // Baked 2D radiance at the actual window positions. The two strips
@@ -257,8 +262,51 @@ vec3 windowLight(vec2 p) {
     return (gold*vec3(1.,.58,.20)+ivory*vec3(1.,.76,.41))*(1.-smoothstep(.13,.72,day));
 }
 
+// The panorama has straight screen coordinates. The sky uses the
+// original projection so changing scenery never moves the sun or moon.
+vec3 panorama(vec2 uv,vec3 sky) {
+    vec4 art=texture2D(grove,uv);
+    vec3 albedo=art.rgb/max(.001,art.a);
+    float leaf=smoothstep(.036,.125,albedo.g-albedo.b)*smoothstep(-.02,.065,albedo.g-albedo.r);
+    float value=dot(albedo,vec3(.25,.62,.13));
+    float patch=n(uv*vec2(4.2,6.));
+    albedo=mix(albedo,albedo*vec3(1.14,1.26,.92)+vec3(.025,.046,.02),leaf*season.x);
+    vec3 fall=mix(vec3(1.36,.52,.25),vec3(1.72,1.05,.30),smoothstep(.27,.73,patch));
+    albedo=mix(albedo,value*fall,leaf*season.y);
+    albedo=mix(albedo,value*vec3(.91,1.04,1.12),season.z*.63);
+    float rim=value-texture2D(grove,uv-vec2(.0008,.0022)).g;
+    float dust=smoothstep(-.018,.12,rim+.19*(patch-.54))*(.18+.82*leaf);
+    albedo=mix(albedo,vec3(.78,.85,.88)+.11*value,season.w*dust);
+    vec3 sunlit=mix(vec3(1.06,1.06,1.),vec3(1.24,.7,.44),warmth);
+    vec3 light=mix(vec3(.091,.172,.292)+lunar*vec3(.13,.18,.26),sunlit,day);
+    vec3 land=albedo*light*(1.-day*(.23*cover+.16*shade+.31*storm));
+    land+=vec3(.009,.024,.05)*(1.-day);
+    land+=vec3(.47,.65,.87)*flash*(.12+.78*value)*spot(uv.x-strikeX,.42);
+    float haze=smoothstep(.28,.78,value);
+    land=mix(land,mist,.045+.17*haze+fog*.18+rain*.053);
+    land+=amber*sun.z*.18*haze*gleam(uv,vec2(sun.x,sun.y*horizon/line),.255);
+    float night=1.-smoothstep(.08,.69,day);
+    if(wideRiver && night>0.) {
+        // Use the painted window cores, before autumn and snow tinting.
+        float lit=smoothstep(.56,.87,art.r)*smoothstep(.11,.32,art.r-art.b);
+        land+=vec3(1.,.61,.21)*lit*night*(.87+.13*sin(uv.x*117.+time*.25));
+    }
+    vec3 c=mix(sky,land,art.a);
+    if(sea && night>0.) {
+        vec2 lamp=vec2(334.,349.)/vec2(2048.,1152.);
+        float sweep=.5+.5*cos(time*.87);
+        float beam=pow(sweep,9.);
+        vec2 v=uv-lamp;
+        float cone=spot(v.y+.048*v.x,.002+.054*abs(v.x))*smoothstep(.0,.017,v.x);
+        c+=vec3(1.,.837,.52)*night*((.35+beam)*gleam(uv,lamp,.008)
+            +(.09+.37*beam)*gleam(uv,lamp,.039)
+            +(.05+.115*fog)*cone*spot(v.x,.29)*sweep);
+    }
+    return c;
+}
+
 vec3 distantView(vec2 p) {
-    vec3 r=heightMap(p);
+    vec3 r=originalLake ? heightMap(p) : vec3(0.);
     vec3 c;
     if(r.r<.027) c=atmosphere(p);
     else c=mountain(p,r);
@@ -282,7 +330,8 @@ vec3 distantView(vec2 p) {
                      +vec3(1.05,1.13,1.24)*channel);
         }
     }
-    if(p.y>.48) {
+    if(!originalLake) c=panorama(vec2(p.x,p.y*horizon/line),c);
+    if(originalLake && p.y>.48) {
         float haze=n(vec2(p.x*.62-drift*.0014,p.y*5.4));
         c=mix(c,mist,spot(p.y-.596+.057*(haze-.5),.024)*haze*(.17+.65*dawn+.32*rain+fog*.42));
         c=mix(c,mix(vec3(.46,.57,.68),vec3(.98,.94,.89),day),
@@ -291,20 +340,37 @@ vec3 distantView(vec2 p) {
         if(wood.a>0.) c=forest(p,wood,c,0.);
     }
     c+=vec3(1.,.872,.606)*shafts(p)*.198;
-    if(p.y>.60 && day<.72) c+=windowLight(p);
+    if(originalLake && p.y>.60 && day<.72) c+=windowLight(p);
     c=mix(c,mist,.06*rain+fog*.47+season.w*.06);
     return c;
 }
 
 vec3 mirrored(vec2 p) {return texture2D(reflection,vec2(p.x,1.-p.y)).rgb;}
-vec3 water(vec2 p) {
+vec3 water(vec2 p,float edge) {
     float d=(p.y-horizon)*.765;
     float f=sqrt(max(0.,d));
     vec2 q=vec2(p.x*.62,3.2*log(1.+6.*d));
+    // Advect the short ripples across the river and out of the forest bend.
+    if(wideRiver) q.x-=time*.018+.025*sin(q.y*8.+time*.21);
+    if(brook) {
+        q.x+=.05*sin(q.y*1.48+p.x*3.);
+        q.y-=time*.29;
+    }
     vec3 a=texture2D(field,q*vec2(.31,.19)+vec2(-drift*.011,time*.024)).rgb;
     vec3 b=texture2D(field,q*vec2(.16,.074)-vec2(time*.006,time*.011)).rgb;
     float slope=(a.g*.32+b.b*.31+a.r*.67+b.r*.65-.977);
     float wave=(.61+wind*.35+.49*rain)*smoothstep(0.,.037,d);
+    float crest=0.;
+    if(sea) {
+        vec2 swellUV=vec2(p.x*.48,q.y*.21-time*.032);
+        float swell=sin(q.y*19.-time*2.26+6.*n(swellUV)+p.x*4.);
+        float crossWave=sin(q.y*28.+time*.84+9.*n(swellUV*1.71)+p.x*13.);
+        slope+=.14*swell+.071*crossWave;
+        wave*=1.38;
+        crest=smoothstep(.18,.44,slope+.26*(a.b-.5))*smoothstep(.013,.14,d);
+    }
+    if(brook) wave*=.69;
+    if(wideRiver) wave*=1.16;
     float chop=0.;
     if(storm>.5) {
         vec2 swell=vec2(q.x*.55-time*.015,q.y*.083-time*.024);
@@ -315,6 +381,11 @@ vec3 water(vec2 p) {
     }
     float offset=slope*wave*(.012+.127*f);
     float reflectedY=min(line-.0008,line-1.43*d+offset);
+    if(!originalLake) {
+        float depth=p.y-edge;
+        float y=edge-.94*depth+offset*smoothstep(.0,.031,depth);
+        reflectedY=min(edge-.001,y);
+    }
     vec2 uv=vec2(p.x+(.002+.009*d)*(b.g-.5)*wave,reflectedY);
     vec3 ref=mirrored(uv);
     ref=(ref*2.+mirrored(uv+vec2(.0012,.004)*wave)+mirrored(uv-vec2(.0012,.004)*wave))*.25;
@@ -328,9 +399,23 @@ vec3 water(vec2 p) {
         ref=mix(ref,scattered*(.78+.45*ripple),warm*strength*.76);
     }
     vec3 pool=mix(vec3(.012,.077,.142),vec3(.039,.403,.436),day);
+    if(sea) pool=mix(vec3(.008,.052,.126),vec3(.008,.262,.415),day);
+    if(brook) pool=mix(vec3(.017,.08,.098),vec3(.097,.39,.30),day);
+    if(wideRiver) pool=mix(vec3(.027,.084,.15),vec3(.161,.416,.465),day);
     pool=mix(pool,vec3(.11,.196,.31),.55*warmth);
     pool=mix(pool,mist,.32*cover);
     vec3 c=mix(ref*vec3(.86,.974,1.032),pool,.18+.98*d+.06*rain);
+    if(sea) {
+        float shore=smoothstep(.12,.32,d);
+        c=mix(c,pool,.41-.25*shore);
+        c+=vec3(.008,.11,.077)*shore*day;
+        c+=vec3(.51,.65,.72)*crest*(.13+.71*day);
+    }
+    if(brook || wideRiver) {
+        float streak=n(q*vec2(.29,1.76)+vec2(-time*.016,time*.01));
+        c+=vec3(.14,.17,.13)*smoothstep(.67,.86,streak)*day;
+        c*=.89+.11*smoothstep(.0,.023,p.y-edge);
+    }
     c+=vec3(.035,.053,.069)*(.43+day)*slope;
     float foam=smoothstep(.107,.29,slope+.35*(a.b-.52));
     c+=vec3(.159,.173,.161)*foam*(.11+day*.71);
@@ -361,7 +446,7 @@ vec3 water(vec2 p) {
 vec3 bank(vec2 p,vec3 back) {
     vec2 uv=vec2(p.x,p.y*2.-1.);
     float sides=1.-smoothstep(.07,.16,p.x)+smoothstep(.951,.986,p.x);
-    float bend=sides*(1.-smoothstep(.5,p.x>.5 ? .755 : .855,p.y));
+    float bend=sea ? 0. : sides*(1.-smoothstep(.5,p.x>.5 ? .755 : .855,p.y));
     float gust=sin(time*1.34+p.x*17.)+.39*sin(time*2.09+p.x*37.);
     uv.x+=bend*(wind*.0027*gust+storm*(.005*gust-.014*gustPower));
     // Refraction is limited to the strip of shallow water below the rig.
@@ -401,7 +486,17 @@ vec3 bank(vec2 p,vec3 back) {
     float edge=4.*art.a*(1.-art.a)*smoothstep(.71,.85,p.y);
     float ripple=n(vec2(p.x*.91-drift*.003,p.y*11.+time*.035));
     front+=edge*smoothstep(.62,.83,ripple)*vec3(.32,.41,.42)*(.09+day);
-    return mix(back,front,art.a);
+    vec3 result=mix(back,front,art.a);
+    if(sea && p.y>.72 && edge>.01) {
+        // Shore alpha increases with the height of the submerged beach.
+        // Trace the swash in that gradient and leave solid rocks untouched.
+        float tide=.44+.26*sin(time*1.51+4.*p.x+3.*n(vec2(p.x*.78,time*.019)));
+        float spray=n(vec2(p.x*3.6+time*.028,p.y*14.-time*.18));
+        float lip=spot(art.a-tide+.34*(ripple-.5),.095);
+        float froth=edge*(lip*.72+.31*spray)*smoothstep(.27,.63,spray);
+        result=mix(result,vec3(.83,.94,.96)*(.16+.84*direct+.38*flash),froth);
+    }
+    return result;
 }
 
 // Both endpoints use the illustration's 1920 x 1080 coordinates.
@@ -458,11 +553,15 @@ void main() {
         mist+=flash*vec3(.11,.15,.22)*spot(p.x-strikeX,.33);
     }
     vec3 c;
-    if(screen.z<.5) c=distantView(p);
+    if(screen.z<.5) c=distantView(originalLake ? p : vec2(p.x,p.y*line/horizon));
     else {
-        if(p.y<=horizon) c=mirrored(vec2(p.x,p.y*line/horizon));
+        // The last atlas row records the shoreline offset in 1152p pixels.
+        float edge=horizon;
+        if(!originalLake && p.y>.52)
+            edge=(611.+255.*texture2D(grove,vec2(p.x,1.)).r)/1152.;
+        if(p.y<=edge) c=mirrored(originalLake ? vec2(p.x,p.y*line/horizon) : p);
         else {
-            c=water(p);
+            c=water(p,edge);
             if(fishing.x>0. && p.x>.50 && p.x<.66 && p.y>.58 && p.y<.708) c=tackle(p,c);
         }
         if(p.y>.5) c=bank(p,c);

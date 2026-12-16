@@ -25,6 +25,7 @@ internal sealed class Sky
     internal readonly AstroVector GalacticPole, GalacticCenter;
     internal readonly double Latitude;
     internal readonly bool Live;
+    internal readonly WaterScene Water;
     internal readonly BodyPosition Sun, Moon;
     internal readonly double Fraction, Light, SunStrength, MoonStrength;
     internal readonly float Limb;
@@ -42,8 +43,9 @@ internal sealed class Sky
         return new BodyPosition(Astronomy.Horizon(time, observer, eq.ra, eq.dec, Refraction.Normal));
     }
 
-    internal Sky(DateTimeOffset now, WeatherCity city, WeatherReading weather, SeasonChoice selected = SeasonChoice.Auto, bool live = false)
+    internal Sky(DateTimeOffset now, WeatherCity city, WeatherReading weather, SeasonChoice selected = SeasonChoice.Auto, bool live = false, WaterScene water = WaterScene.Lake)
     {
+        Water = water;
         Weather = weather;
         // Seasonal weights are continuous through New Year and inverted south
         // of the equator. Cold weather deepens winter colours without making

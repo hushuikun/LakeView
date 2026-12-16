@@ -12,7 +12,8 @@ internal sealed class SceneDialog : Form
         Format = DateTimePickerFormat.Custom, CustomFormat = "HH:mm", ShowUpDown = true };
     private readonly TrackBar slider = new TrackBar {
         Minimum = 0, Maximum = 1439, TickFrequency = 180, LargeChange = 60, SmallChange = 1, AutoSize = false };
-    private readonly Button[] weatherButtons, seasonButtons;
+    private readonly Button[] weatherButtons, seasonButtons, waterButtons;
+    private WaterScene waterChoice;
     private readonly Label city;
     private readonly DesktopWeather weather;
     private readonly Action<SceneOptions> preview;
@@ -34,7 +35,7 @@ internal sealed class SceneDialog : Form
         Font = new Font(Ui.FontName, 10F);
         ForeColor = Ink;
         BackColor = Color.FromArgb(245, 249, 249);
-        ClientSize = new Size(482, 456);
+        ClientSize = new Size(482, 535);
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
@@ -68,16 +69,21 @@ internal sealed class SceneDialog : Form
             Changed();
         });
 
-        Caption("scene.preview", 24, 364, 434, false);
-        var reset = MakeButton("scene.reset", 24, 399, 148);
-        var cancel = MakeButton("scene.cancel", 260, 399, 90);
-        var apply = MakeButton("scene.save", 358, 399, 100);
+        Caption("scene.water", 24, 366, 200, true);
+        waterButtons = Choices(SceneOptions.WaterNames, 4, 401, delegate(int i) {
+            waterChoice = (WaterScene)i;
+            Changed();
+        });
+        Caption("scene.preview", 24, 443, 434, false);
+        var reset = MakeButton("scene.reset", 24, 478, 148);
+        var cancel = MakeButton("scene.cancel", 260, 478, 90);
+        var apply = MakeButton("scene.save", 358, 478, 100);
         Style(apply, true);
         AcceptButton = apply;
         CancelButton = cancel;
         cancel.Click += delegate { Close(); };
         apply.Click += delegate { if (save(Read())) Close(); };
-        reset.Click += delegate { ShowValues(new SceneOptions()); Changed(); };
+        reset.Click += delegate { ShowValues(new SceneOptions { Water = waterChoice }); Changed(); };
 
         live.CheckedChanged += delegate {
             if (changing) return;
@@ -134,7 +140,7 @@ internal sealed class SceneDialog : Form
             // Leave room for "Thunderstorm" even when changing language in place.
             int x = col * 442 / columns;
             int end = (col + 1) * 442 / columns;
-            if (columns==4)
+            if (columns==4 && names.Length>4)
             {
                 if(col==1) end-=14;
                 if(col==2) { x-=14; end+=14; }
@@ -163,6 +169,7 @@ internal sealed class SceneDialog : Form
         foreach(Control c in Controls) if(c.Tag is string) c.Text=Ui.S((string)c.Tag);
         for(int i=0;i<weatherButtons.Length;i++) weatherButtons[i].Text=SceneOptions.WeatherNames[i];
         for(int i=0;i<seasonButtons.Length;i++) seasonButtons[i].Text=SceneOptions.SeasonNames[i];
+        for(int i=0;i<waterButtons.Length;i++) waterButtons[i].Text=SceneOptions.WaterNames[i];
         live.Text=Ui.S("scene.follow");
         time.AccessibleName=Ui.S("scene.fixed");
         slider.AccessibleName=Ui.S("scene.slider");
@@ -180,6 +187,7 @@ internal sealed class SceneDialog : Form
 
     private void ShowValues(SceneOptions options)
     {
+        waterChoice = options.Water;
         weatherChoice = options.Weather;
         seasonChoice = options.Season;
         SetMinute(options.Minute ?? 0, !options.Minute.HasValue);
@@ -189,6 +197,7 @@ internal sealed class SceneDialog : Form
 
     private void Highlight()
     {
+        for (int i = 0; i < waterButtons.Length; i++) Style(waterButtons[i], i == (int)waterChoice);
         for (int i = 0; i < weatherButtons.Length; i++) Style(weatherButtons[i], i == (int)weatherChoice);
         for (int i = 0; i < seasonButtons.Length; i++) Style(seasonButtons[i], i == (int)seasonChoice);
     }
@@ -196,7 +205,7 @@ internal sealed class SceneDialog : Form
     private SceneOptions Read()
     {
         return new SceneOptions { Minute = live.Checked ? (int?)null : slider.Value,
-            Weather = weatherChoice, Season = seasonChoice };
+            Water = waterChoice, Weather = weatherChoice, Season = seasonChoice };
     }
 
     private void Changed()

@@ -18,13 +18,14 @@ LakeView interpolates wind, clouds and temperature between hourly forecasts. It 
 
 ## Customize the view
 
-Choose **Customize scene**. Each setting can follow real conditions independently.
+Choose **Customize scene**. Time, weather and season can follow real conditions independently.
 
 - **Time** — Leave **Live time** checked for the local time in your city. Drag the slider or enter a 24-hour time to hold the sky at that minute of the current day. Clouds, waves and wildlife keep moving.
 - **Weather** — Select clear, cloudy, overcast, fog, rain, thunderstorm or snow. **Auto** uses the current forecast or offline simulation. Lightning is animated without sound.
 - **Season** — Change the local foliage, snow cover and fishing conditions. Seasons leave the astronomical date unchanged.
+- **Waterscape** — Keep the mountain **Lake** (default), or choose **Wide river** for the long bridge, **Stream** for a wooded bend or **Sea** for the lighthouse. Switching views keeps the city, fish probabilities and current cast intact.
 
-Changes appear on all displays as you make them. **Save** keeps them. **Cancel** or closing the panel discards the preview. Choose **Reset to live** and save to clear all overrides. **Reset scene overrides** on the tray menu saves that reset immediately.
+Changes appear on all displays as you make them. **Save** keeps them. **Cancel** or closing the panel discards the preview. Choose **Reset to live** and save to reset time, weather and season. **Reset scene overrides** on the tray menu saves that reset immediately. Both keep your chosen waterscape.
 
 Locking Windows pauses rendering. LakeView checks the desktop and displays again after unlock or wake. When Explorer restarts, LakeView waits for the desktop to return and restores the wallpaper. Fishing follows real elapsed time, including the ten-minute window to reel in.
 

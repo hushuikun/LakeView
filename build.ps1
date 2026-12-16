@@ -44,7 +44,9 @@ try {
     )
     $resources = @(
         'src\Rendering\Lake.frag','vendor\astronomy.dll','vendor\HYG.bin','vendor\HYG-NOTICE.txt',
-        'assets\shore.png','assets\bare.png','assets\fish.png','assets\fish.txt','assets\fishing-banner.jpg'
+        'assets\estuary.png','assets\stream.png','assets\coast.png',
+        'assets\shore.png','assets\bare.png','assets\sea-shore.png','assets\sea-bare.png',
+        'assets\fish.png','assets\fish.txt','assets\fishing-banner.jpg'
     )
     $resources += $maps | ForEach-Object { "dist\$_" }
     foreach ($path in $resources) {

@@ -2,9 +2,11 @@
 from pathlib import Path
 import math as m
 import random
+import sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
+sea = '--sea' in sys.argv
 random.seed(9481)
 rng = np.random.default_rng(441)
 U, R, choice = random.uniform, random.randint, random.choice
@@ -129,6 +131,24 @@ for x,y,h,n,k in [(40,898,221,4,61),(144,912,159,3,44),(209,940,105,0,45),(1878,
 for i in range(48):
     x=choice([U(-20,290),U(1820,1970),U(230,412),U(1000,1300)])
     tuft(x,coast(x)+U(20,167),U(18,82),R(8,21))
+if sea:
+    # Replace reeds with a rocky margin. Keep the gear's random sequence intact.
+    state=random.getstate()
+    layer()
+    basalt=[(70,84,92),(85,91,96),(114,111,101),(94,104,107),(77,80,82)]
+    blocks=[(20,844,124,121),(172,872,70,69),(240,895,45,29),
+            (1824,881,96,84),(1895,836,78,135),(1774,891,38,30),
+            (83,928,121,97),(245,975,65,46),(8,1031,102,130),
+            (173,1018,110,67),(302,1011,75,52),(1060,986,67,36)]
+    for i in range(93):
+        x=choice([U(-40,390),U(1730,1990),U(912,1130)])
+        w=U(9,53)
+        blocks.append((x,coast(x)+U(-33,180),w,w*U(.46,1.08)))
+    for x,y,w,h in sorted(blocks,key=lambda q:q[1]):
+        rock(x,y,w,h,rgb(choice(basalt),U(.73,1.08)))
+    for x,y,h in [(93,952,59),(217,984,51),(1786,904,32),(391,1056,52),(1038,1010,41)]:
+        tuft(x,y,h,22)
+    random.setstate(state)
 merge()
 # Keep the near gear at native resolution. Occlusion at the frame edges
 # creates a seated view with a large foreground reel and cropped basket.
@@ -281,7 +301,7 @@ bank.alpha_composite(art)
 art=bank
 layer()
 for x,y,h,n in [(13,1103,235,72),(165,1098,160,67),(240,1094,110,43),(434,1086,84,37),(583,1070,43,28),(962,1095,51,24),(1137,1064,68,27),(1295,1089,78,34),(1554,1097,54,28),(1624,1096,65,23),(1936,1105,118,45)]:
-    tuft(x,y,h,n)
+    tuft(x,y,h*.43 if sea else h,n)
 # Partially conceal the planted end so the rest sits in the gravel.
 rock(footX+9,baseY+3,10,6,(105,103,90))
 rock(footX-4,baseY+4,6,4,(122,107,88))
@@ -291,6 +311,7 @@ bare.alpha_composite(canvas)
 # Fine grain unifies the brushwork without adding per-frame noise.
 noise=grain(W,H,1)[:,:,None]*3.9
 for pic,file in [(art,"shore.png"),(bare,"bare.png")]:
+    if sea:file="sea-"+file
     data=np.array(pic.resize((W,H),Image.Resampling.LANCZOS))
     data[:,:,:3]=np.clip(data[:,:,:3].astype('f')+noise,0,255)
     Image.fromarray(data).save(Path(__file__).resolve().parents[1] / "assets" / file)

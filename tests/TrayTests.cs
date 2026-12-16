@@ -55,18 +55,21 @@ internal static class TrayTests
         ok &= Inspect<SceneDialog>("restore-hidden");
         Action<string> click = text => dialog.Controls.OfType<Button>().Single(b => b.Text == text).PerformClick();
         dialog.Controls.OfType<TrackBar>().Single().Value = 1083;
+        click(SceneOptions.WaterNames[1]);
+        ok &= value.Water==WaterScene.River && saved.Water==WaterScene.Lake;
         click(SceneOptions.WeatherNames[6]);
         click(SceneOptions.SeasonNames[3]);
         ok &= value.Minute == 1083 && value.Weather == WeatherChoice.Thunder && value.Season == SeasonChoice.Autumn;
         click(Ui.S("scene.cancel"));
-        ok &= value.Automatic && dialog.IsDisposed;
+        ok &= value.Automatic && value.Water==WaterScene.Lake && dialog.IsDisposed;
         item.PerformClick();
         ok &= Inspect<SceneDialog>("reopen");
         dialog.Controls.OfType<DateTimePicker>().Single().Value = DateTime.Today.AddMinutes(425);
+        click(SceneOptions.WaterNames[3]);
         click(SceneOptions.WeatherNames[7]);
         click(SceneOptions.SeasonNames[4]);
         click(Ui.S("scene.save"));
-        ok &= saved.Minute == 425 && saved.Season == SeasonChoice.Winter && saved.Weather == WeatherChoice.Snow;
+        ok &= saved.Water==WaterScene.Sea && saved.Minute == 425 && saved.Season == SeasonChoice.Winter && saved.Weather == WeatherChoice.Snow;
         item.PerformClick();
         ok &= dialog.Controls.OfType<TrackBar>().Single().Value == 425;
         using (var image = new Bitmap(dialog.Width, dialog.Height))
@@ -75,7 +78,7 @@ internal static class TrayTests
             image.Save(Path.Combine(Application.StartupPath, "scene-dialog.png"));
         }
         click(Ui.S("scene.reset"));
-        ok &= value.Automatic;
+        ok &= value.Automatic && value.Water==WaterScene.Sea;
         dialog.Close();
         ok &= value == saved && !saved.Automatic;
         Console.WriteLine("Preview, cancel, save, reopen, reset, close: " + ok);
@@ -159,6 +162,7 @@ internal static class TrayTests
             WeatherSettings.Present(scene);
             var slider=scene.Controls.OfType<TrackBar>().Single();
             slider.Value=1023;
+            scene.Controls.OfType<Button>().Single(b=>b.Text==SceneOptions.WaterNames[2]).PerformClick();
             WeatherSettings.Present(form);
             var query=form.Controls.OfType<TextBox>().Single();
             var results=form.Controls.OfType<ListBox>().Single();
@@ -190,6 +194,7 @@ internal static class TrayTests
                 game.Water=FishingWater.At(city,new DateTimeOffset(2026,8,1,17,3,0,TimeSpan.Zero),SeasonChoice.Summer,null);
                 Application.DoEvents();
                 Require(city.name==names[Ui.Column] && results.SelectedIndex==0 && query.Text=="Changsha" && consent.Checked,"preserve selection");
+                Require(choice.Water==WaterScene.Stream && scene.Controls.OfType<Button>().Any(b=>b.Text==SceneOptions.WaterNames[2]),"localized water");
                 Require(choice.Minute==1023 && slider.Value==1023 && !scene.Controls.OfType<CheckBox>().Single().Checked,"preserve scene");
                 Require(fish.Text==title[Ui.Column] && game.Data.Due==due && game.Data.Coins==392 && game.Data.Bag.Count==30,"preserve progress");
                 Require(game.Data.Status.Contains(Fish.All[29].Name) && game.Data.Last.DisplayPlace.Contains(Fish.Baits[3]),"legacy catch translation");
