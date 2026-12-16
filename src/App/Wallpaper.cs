@@ -202,6 +202,11 @@ internal sealed class Wallpaper : ApplicationContext
         tray.MouseClick+=delegate(object sender,MouseEventArgs e) {
             if(game.Enabled && game.Data.Hook!=null && e.Button==MouseButtons.Left) Lift();
         };
+        tray.MouseDoubleClick+=delegate(object sender,MouseEventArgs e) {
+            if(e.Button!=MouseButtons.Left || !game.Enabled) return;
+            // The first click may already have landed a fish and opened the basket.
+            if(FishingGame.Now-lastLift>SystemInformation.DoubleClickTime) OpenFishing(0);
+        };
         menu.Items.Add(new ToolStripSeparator());
     }
 
@@ -299,7 +304,6 @@ internal sealed class Wallpaper : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(WeatherText.T("退出湖光","退出湖光","Exit LakeView"), null, delegate { ExitThread(); });
         tray.ContextMenuStrip = menu;
-        tray.DoubleClick += delegate { if(!game.Enabled || (game.Data.Hook==null && FishingGame.Now-lastLift>SystemInformation.DoubleClickTime)) settings.Configure(); };
         tray.Icon = normalIcon;
         UpdateSky();
         Layout();

@@ -10,6 +10,8 @@ LakeView interpolates wind, clouds and temperature between hourly forecasts. It 
 
 ## Wildlife and fishing
 
+Double-click the tray icon with the left mouse button to open the fishing dock. With **Fishing mode** off, double-clicking opens nothing. If the first click lands a fish, the basket stays open.
+
 With **Wildlife** enabled, fish sometimes leap from the lake in dry weather. You can see them even with **Fishing mode** off. These jumps use no bait and do not signal a bite.
 
 When a fish bites, the rod bends and the float dips and moves sideways. You have **10 minutes** from the bite to reel in. Click the tray icon or the countdown card to reel in. Closing the card leaves the fish on the line until the deadline. The timer keeps running during sleep and full-screen activities.
