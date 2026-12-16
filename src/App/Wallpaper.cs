@@ -129,9 +129,12 @@ internal sealed class View : Form
         finally { rendering = false; }
     }
 
-    internal double Step(double seconds, bool animals, double period)
+    internal double Step(double seconds, bool animals, RenderOptions options, bool sharedMotion)
     {
         if (Paused) return .2;
+        // Weather and bites span the desktop. Wildlife belongs to this view.
+        bool active=sharedMotion || (animals && Animation.Current!=Motion.Visitor.None);
+        double period=options.Period(Saving,active,Accelerated);
         // Keep each monitor's deadlines independent. Carry timer jitter forward
         // but never render a backlog after a stall, sleep or policy change.
         if(period!=previousPeriod) { previousPeriod=period; nextFrame=seconds; }
@@ -665,13 +668,12 @@ internal sealed partial class Wallpaper : ApplicationContext
         if(revision!=game.Revision || now>=nextFishUi || now<nextFishUi-1000) RefreshFishing(now);
         if(desktop.Sleeping) { timer.Interval=250; return; }
         if(seconds>=nextCoverage) CheckCoverage(seconds);
-        bool active = Motion.Falling(sky) || (game.Active && game.Data.Hook!=null);
-        active=active || views.Any(v=>!v.Paused && v.Animation.Current!=Motion.Visitor.None);
+        bool sharedMotion = Motion.Falling(sky) || (game.Active && game.Data.Hook!=null);
         double delay=.2;
         foreach (View v in views)
         {
             UpdateBite(now,v.Animation);
-            delay=Math.Min(delay,v.Step(seconds,animals.Checked,graphics.Period(v.Saving,active,v.Accelerated)));
+            delay=Math.Min(delay,v.Step(seconds,animals.Checked,graphics,sharedMotion));
         }
         timer.Interval=Math.Max(1,(int)Math.Ceiling(delay*1000));
         if (verify && seconds >= 12)

@@ -30,7 +30,11 @@
 
 `.\build.ps1 -Test -Recovery` 在独立的测试进程中挂载壁纸，只向测试窗口发送锁屏、解锁、电源、显示与任务栏事件。测试会暂时改变测试画布的尺寸，模拟宿主不可用、显示器移除和恢复，重复重建 12 次。第 2、6、12 轮回收托管垃圾后记录 GDI、USER、句柄和私有内存。此测试不操作系统电源、真实显示模式或 Explorer 进程。
 
-使用 `Get-Process LakeView` 找到正式进程的 ID，运行 `.\tools\Watch-LakeView.ps1 -ProcessId 1234 -Minutes 480`（将 1234 换成该 ID）。脚本每 30 秒将私有内存、工作集、句柄、GDI、USER、累计 CPU 时间和响应状态写入 `dist/stability-*.csv`。建议在相同的画质和双屏布局下比较预热后的多次采样，单次峰值不能确认泄漏。
+使用 `Get-Process LakeView` 找到正式进程的 ID，运行 `.\tools\Watch-LakeView.ps1 -ProcessId 1234 -Minutes 480`（将 1234 换成该 ID）。脚本每 30 秒将私有内存、工作集、句柄、GDI、USER、累计 CPU 时间、占整机的区间 CPU 使用率和响应状态写入 `dist/stability-*.csv`。建议在相同的画质和双屏布局下比较预热后的多次采样，单次峰值不能确认泄漏。
+
+加 `-Gpu` 会按进程采集 GPU 性能计数器。每次取相邻两次采样之间最忙引擎的使用率，跨显卡合计专用和共享显存（MiB）。第一行没有区间使用率。计数器不可用时保留空值，常规采样继续。进程退出后采样停止，换版本后应重新指定进程 ID 分开比较。
+
+恢复测试还覆盖双屏交替出现 Terminal、自动帧率只对有动物的屏幕提速、雨雪和咬钩全屏提速，以及全部屏幕断开期间先解锁再唤醒。若要复测软件路径，可在独立 PowerShell 进程中设置 `$env:LAKEVIEW_SOFTWARE='1'` 后运行 `.\dist\Checks.exe --recovery`。
 
 ## 重新生成素材
 

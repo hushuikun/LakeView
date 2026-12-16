@@ -54,6 +54,58 @@ internal sealed partial class Wallpaper
         return Environment.ExitCode;
     }
 
+    // Use only test views. Rotate the protected display without changing the
+    // user's windows, power plan, preference files or physical monitor layout.
+    void ExerciseCoverage()
+    {
+        var options=new RenderOptions { FrameLimit=24 };
+        for(int i=0;i<views.Count;i++)
+        {
+            foreach(var v in views)
+            {
+                v.SetCoverage(DesktopCoverage.State.Visible);
+                v.SetCoverage(DesktopCoverage.State.Covered);
+                RequireRecovery(!v.Paused,"ignore a transient occlusion");
+                v.SetCoverage(DesktopCoverage.State.Covered);
+                int before=v.Painted;
+                v.Refresh();
+                RequireRecovery(v.Paused && v.Painted==before,"covered screen stops painting");
+            }
+            for(int j=0;j<views.Count;j++)
+            {
+                var v=views[j];
+                bool terminal=i==j;
+                v.SetCoverage(terminal ? DesktopCoverage.State.Terminal : DesktopCoverage.State.Visible);
+                v.Configure(options,PowerLineStatus.Offline);
+                RequireRecovery(!v.Paused && v.Terminal==terminal && v.Saving!=terminal &&
+                    v.Quality==(terminal ? RenderQuality.High : RenderQuality.Economy),"battery quality per display");
+                int before=v.Painted;
+                double delay=v.Step(100.0+i,false,options,true);
+                RequireRecovery(Math.Abs(delay-(terminal ? 1.0/24 : .125))<.000001,"per-display frame deadline");
+                v.Refresh();
+                RequireRecovery(v.Painted>before,"uncovered screen paints again");
+                v.SetCoverage(DesktopCoverage.State.Visible);
+                v.Configure(options,PowerLineStatus.Online);
+                RequireRecovery(!v.Saving && !v.Terminal && v.Quality==RenderQuality.High,"restore AC quality");
+            }
+        }
+        Console.WriteLine("PASS: transient and full occlusion, Terminal protection, battery to AC on {0} displays",views.Count);
+
+        // Each view was stepped with wildlife disabled above. Start one
+        // visitor, then check the next frame deadline on every display.
+        options.FrameLimit=0;
+        views[0].Animation.Begin(Motion.Visitor.Flock,200);
+        foreach(var v in views)
+        {
+            double delay=v.Step(200,true,options,false);
+            double expected=v==views[0] ? .042 : v.Accelerated ? .075 : .160;
+            RequireRecovery(Math.Abs(delay-expected)<.000001,"wildlife only accelerates its own display");
+            delay=v.Step(201,true,options,true);
+            RequireRecovery(Math.Abs(delay-.042)<.000001,"shared motion accelerates every display");
+        }
+        Console.WriteLine("PASS: independent automatic wildlife cadence and shared weather/bite cadence");
+    }
+
     void ExerciseRecovery()
     {
         var monitors=Screen.AllScreens.Select(s=>s.Bounds).ToArray();
@@ -75,6 +127,7 @@ internal sealed partial class Wallpaper
         AssertAttached(monitors);
         Console.WriteLine("PASS: locked, suspended, resumed while locked, unlocked");
 
+        ExerciseCoverage();
         var old=views.ToArray();
         host=IntPtr.Zero;
         EnsureDesktop(monitors,()=>IntPtr.Zero);
@@ -95,6 +148,22 @@ internal sealed partial class Wallpaper
         Pump();
         AssertAttached(monitors);
         Console.WriteLine("PASS: simulated removal, size change and reconnect on {0} displays",monitors.Length);
+
+        EnsureDesktop(new Rectangle[0],ResolveDesktop);
+        RequireRecovery(views.Count==0 && !closed,"temporarily no displays");
+        Signal(DesktopEvents.Session,DesktopEvents.Lock);
+        Signal(DesktopEvents.Power,DesktopEvents.Suspend);
+        Signal(DesktopEvents.Session,DesktopEvents.Unlock);
+        Signal(DesktopEvents.Display,0);
+        Signal(desktop.Taskbar,0);
+        Pump();
+        RequireRecovery(desktop.Sleeping && views.Count==0 && desktop.Rebuild,"defer rebuild until resume");
+        Signal(DesktopEvents.Power,DesktopEvents.Resume);
+        Pump();
+        AssertAttached(monitors);
+        RequireRecovery(!desktop.Sleeping && !desktop.Rebuild,"consume pending rebuild after resume");
+        ExerciseCoverage();
+        Console.WriteLine("PASS: all displays absent, unlock before resume, deferred shell and display changes");
 
         int baselineGdi=0,baselineUser=0;
         for(int i=1;i<=12;i++)
