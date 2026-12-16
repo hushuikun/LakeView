@@ -1,10 +1,10 @@
 """Original field-guide plates. Rebuild once with Pillow and NumPy."""
 from PIL import Image,ImageDraw,ImageColor,ImageFilter
-import random,math,numpy as np
+import sys,random,math,numpy as np
 from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 D = root / "assets"
-if not (root / "dist/day.png").exists():
+if '--plates-only' not in sys.argv and not (root / "dist/day.png").exists():
     raise SystemExit("Generate dist/day.png first with .\\build.ps1 -Test -Gpu")
 records=[r.split('|') for r in (D/'fish.txt').read_text(encoding='utf-8-sig').splitlines()]
 palette="""3d5353 b9bf9c a17842
@@ -39,7 +39,8 @@ palette="""3d5353 b9bf9c a17842
 674221 b7924b b26432
 455973 dee8f2 d58a48
 154659 4ed4be c6933d
-902d31 f3ae3a a52624""".splitlines()
+902d31 f3ae3a a52624
+14173e 277ab6 65459d""".splitlines()
 S=3
 W,H=320,156
 def col(h):return ImageColor.getrgb('#'+h)
@@ -126,7 +127,19 @@ def plate(i,shape):
     upper=profile(upper,top,-1)
     lower=profile(lower,chin,1)
     tail=axis(1)
-    if shape==8:
+    if i==33:
+        # Split silk tail and long, translucent pelvic streamers.
+        for sign in [-1,1]:
+            for k in range(19):
+                u=k/18
+                p=curve((237,tail+sign*u*8),(281,tail+sign*(13+u*29)),
+                        (281+u*34,tail+sign*(4+u*54)))
+                ln(p,mix((74,54,156),(106,242,239),u),3.8)
+                if k%4==0: ln(p,(255,222,154),.69)
+            for k in range(4):
+                ln(curve(side(.38,sign*.82),(160,80+sign*(90-k*4)),(244+k*9,80+sign*(42-k*3))),
+                   (255,216,129) if k==0 else (103,212,248),1.6)
+    elif shape==8:
         p=[side(t,-1.38) for t in ts[36:]]+lower[::-1]
         poly(p,fincol)
     elif shape in [5,7] or i==13:
@@ -192,6 +205,15 @@ def plate(i,shape):
             if t<=.21 and b>=axis(t)-.58*radius(t):continue
             if i==25:dot(a,b,r+1.1,light)
             dot(a,b,r,(*c,194),height)
+    if i==33:
+        constellation=[side(t,s) for t,s in [( .27,-.42),(.36,-.14),(.47,-.56),(.54,.06),(.68,-.18),(.79,.18)]]
+        ln(constellation,(253,212,133),.7)
+        for j,(a,b) in enumerate(constellation):
+            r=5 if j in (0,2,4) else 3
+            poly([(a,b-r*1.4),(a+1,b-1),(a+r,b),(a+1,b+1),(a,b+r*1.4),(a-1,b+1),(a-r,b),(a-1,b-1)],(255,230,157))
+            dot(a,b,1.2,(255,255,241))
+        for _ in range(90):
+            dot(*side(rng.uniform(.22,.97),rng.uniform(-1,.45)),rng.uniform(.23,.83),(201,254,255))
     image.paste(skin,mask=mask)
     draw=ImageDraw.Draw(image)
     ln(upper,dark,1.4);ln(lower,mix(dark,body,.56),.95)
@@ -251,12 +273,13 @@ def plate(i,shape):
     dot(a,b-.35,r*.72,(15,28,34))
     dot(a-r*.29,b-r*.42,r*.205,(255,255,239))
     return image.resize((480,234),Image.Resampling.LANCZOS)
-sheet=Image.new('RGBA',(480*3,234*11))
+sheet=Image.new('RGBA',(480*3,234*((len(records)+2)//3)))
 for i,row in enumerate(records):
     assert i==int(row[10])
     sheet.paste(plate(i,int(row[-1])),(480*(i%3),234*(i//3)))
 sheet.save(D/'fish.png')
-sheet.resize((540,965)).save(root/'dist/plates.png')
+sheet.resize((540,round(sheet.height*.375))).save(root/'dist/plates.png')
+if '--plates-only' in sys.argv: raise SystemExit()
 # A banner from the actual LakeView landscape.
 sky=Image.open(root/'dist/day.png').convert('RGB').crop((0,241,1600,619))
 sky.resize((1552,366),Image.Resampling.LANCZOS).save(D/'fishing-banner.jpg',quality=94)

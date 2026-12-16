@@ -12,6 +12,9 @@ internal sealed class Motion
     private int count, direction;
     private float height;
     internal bool Enabled = true;
+    internal double WishAge=Double.PositiveInfinity;
+    internal int WishSeed;
+    internal bool Wishing { get { return WishAge>=0 && WishAge<2.25; } }
 
     internal Motion(int seed)
     {
@@ -55,7 +58,7 @@ internal sealed class Motion
     // Only the water and active wildlife need to repaint in dry weather.
     internal Rectangle Dirty(Size size, Sky sky)
     {
-        if (Falling(sky)) return new Rectangle(Point.Empty, size);
+        if (Falling(sky) || Wishing) return new Rectangle(Point.Empty, size);
         return Rectangle.FromLTRB(0, (int)(size.Height * (Current == Visitor.Flock ? 0 : 0.53)),
             size.Width, Current == Visitor.Fireflies ? size.Height : (int)Math.Ceiling(size.Height * 0.82));
     }
@@ -68,6 +71,7 @@ internal sealed class Motion
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var storm = Storm.At(sky.Weather,t);
         bool thunder = sky.Weather != null && sky.Weather.weather_code >= 95;
+        if(Wishing) WishingStars.Draw(g,WishAge,WishSeed);
         if (!gpu && thunder)
         {
             using(var wash = new LinearGradientBrush(new Rectangle(0,0,1000,420),

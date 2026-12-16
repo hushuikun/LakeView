@@ -9,7 +9,8 @@ using System.Web.Script.Serialization;
 // seasons, time bands, weather codes, stable sprite ID, colour, body type.
 internal sealed class Fish
 {
-    internal const int Common = 30;
+    internal const int Common = 30, Mythic = 33;
+    internal readonly int Shape;
     internal readonly string Seasons, Hours, Weather, Colour;
     internal string Name { get { return Ui.Group("species")[Id]; } }
     internal readonly int Id, Zone, Min, Max, Price, Base, Bait;
@@ -25,7 +26,7 @@ internal sealed class Fish
     {
         Zone=int.Parse(a[1]); Min=int.Parse(a[2]); Max=int.Parse(a[3]);
         Price=int.Parse(a[4]); Base=int.Parse(a[5]); Bait=int.Parse(a[6]);
-        Seasons=a[7]; Hours=a[8]; Weather=a[9]; Id=int.Parse(a[10]); Colour=a[11];
+        Seasons=a[7]; Hours=a[8]; Weather=a[9]; Id=int.Parse(a[10]); Colour=a[11]; Shape=int.Parse(a[12]);
     }
     internal static string[] Waters { get { return Ui.Group("waters"); } }
     internal static string[] Periods { get { return Ui.Group("periods"); } }
@@ -47,6 +48,7 @@ internal sealed class Fish
     {
         get
         {
+            if(Id==Mythic) return Ui.S("guide.stars");
             string comma=Ui.Chinese ? "、" : ", ";
             return String.Join("   ·   ",Waters[Zone],
                 String.Join(comma,Seasons.Select(c=>SceneOptions.SeasonNames[c-'0'])),
@@ -78,6 +80,7 @@ internal sealed class FishingWater
     internal double Weight(Fish f,int bait,int tools)
     {
         // A game population, not a survey of a real body of water.
+        if(f.Id==Fish.Mythic) return 0;
         double habitat=f.Zone==0 ? 1 : f.Zone==Zone ? 1.8 : f.Zone+Zone==5 ? 0 : .36;
         if(f.Secret) habitat=.22;
         double locality=.70+(.6/100)*new Random(Site ^ (f.Id+1)*7919).Next(101);
@@ -146,6 +149,8 @@ internal sealed class FishingSave
     public long Start {get;set;}
     public long Due {get;set;}
     public bool Notify {get;set;}
+    public bool CatchAnimation {get;set;}
+    public int Wishes {get;set;}
     public long DisabledAt {get;set;}
     public string Message {get;set;}
     public int Escaped {get;set;}
@@ -174,7 +179,7 @@ internal sealed class FishingSave
     }
     public FishingSave()
     {
-        Coins=80; Notify=true;
+        Coins=80; Notify=true; CatchAnimation=true;
         Stock=new int[Fish.Baits.Length]; Count=new int[Fish.All.Length]; Best=new int[Fish.All.Length];
         Bag=new List<Landing>(); Message="log.cast";
     }
@@ -221,7 +226,13 @@ internal sealed class FishingGame
     FishingSave Load(string file)
     {
         var d=json.Deserialize<FishingSave>(File.ReadAllText(file));
-        if(d==null || d.Count==null || d.Best==null || d.Stock==null || d.Bag==null ||
+        // Preserve the original 33 stable IDs in old saves and their backups.
+        if(d!=null && d.Count!=null && d.Best!=null && d.Count.Length==Fish.Mythic && d.Best.Length==Fish.Mythic)
+        {
+            d.Count=d.Count.Concat(new int[Fish.All.Length-d.Count.Length]).ToArray();
+            d.Best=d.Best.Concat(new int[Fish.All.Length-d.Best.Length]).ToArray();
+        }
+        if(d==null || d.Wishes<0 || d.Wishes>3 || d.Count==null || d.Best==null || d.Stock==null || d.Bag==null ||
            d.Coins<0 || d.Bait<0 || d.Bait>=Fish.Baits.Length || d.Stock.Length!=Fish.Baits.Length ||
            d.Stock.Any(n=>n<0) || d.Count.Length!=Fish.All.Length || d.Best.Length!=Fish.All.Length ||
            d.Bag.Concat(new[]{d.Hook,d.Last}).Any(c=>c!=null && (c.Id<0||c.Id>=Fish.All.Length||c.Grams<=0)) ||
@@ -257,6 +268,7 @@ internal sealed class FishingGame
             else Data.Bait=0;
         }
         Data.Hook=null;
+        Data.Wishes=0;
         Data.Start=now; Data.Due=now+Water.Wait(random,Data.Tools);
     }
     internal bool Enabled {get {return Data.DisabledAt==0;}}
@@ -273,7 +285,7 @@ internal sealed class FishingGame
         if(fresh)
         {
             int bait=Data.Bait;
-            Fish f=Water.Pick(random,bait,Data.Tools);
+            Fish f=Data.Wishes==3 ? Fish.All[Fish.Mythic] : Water.Pick(random,bait,Data.Tools);
             int mass=f.Min+(int)Math.Round((f.Max-f.Min)*Math.Pow(random.NextDouble(),2.2));
             Data.Hook=new Landing {Id=f.Id,Grams=mass,Place=Water.Label+"  ·  "+Fish.Baits[bait],At=Data.Due};
         }
@@ -318,6 +330,22 @@ internal sealed class FishingGame
         }
         Save();
         Advance(now);
+    }
+    internal bool Wish(long now)
+    {
+        if(!Active || Data.Hook!=null || now<Data.Start || now>=Data.Due || Data.Wishes>=3) return false;
+        if(++Data.Wishes==3)
+        {
+            Data.Due=Math.Max(now,Data.Start+600000L);
+            if(now>=Data.Due) { Advance(now); return true; }
+        }
+        Save();
+        return true;
+    }
+    internal void ToggleAnimation()
+    {
+        if(!Active) return;
+        Data.CatchAnimation=!Data.CatchAnimation; Save();
     }
     internal void Notifications()
     {

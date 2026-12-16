@@ -50,6 +50,7 @@ internal sealed partial class Wallpaper
         {
             app.timer.Stop();
             app.ExerciseRecovery();
+            app.ExerciseLanding();
         }
         return Environment.ExitCode;
     }
@@ -104,6 +105,39 @@ internal sealed partial class Wallpaper
             RequireRecovery(Math.Abs(delay-.042)<.000001,"shared motion accelerates every display");
         }
         Console.WriteLine("PASS: independent automatic wildlife cadence and shared weather/bite cadence");
+    }
+
+    void ExerciseLanding()
+    {
+        var data=game.Data;
+        long due=data.Due;
+        var stock=(int[])data.Stock.Clone();
+        previewCatch.PerformClick();
+        Application.DoEvents();
+        RequireRecovery(catchShow!=null && catchShow.Visible && catchShow.TopMost &&
+            catchShow.Bounds==Screen.FromPoint(Cursor.Position).Bounds,"one fullscreen preview");
+        catchShow.Close();
+        RequireRecovery(catchShow==null && fishingDialog==null && data.Due==due && data.Bag.Count==0 &&
+            stock.SequenceEqual(data.Stock),"preview independent");
+        data.Due=FishingGame.Now-1000;
+        game.Advance(FishingGame.Now);
+        Lift();
+        RequireRecovery(catchShow!=null && data.Bag.Count==1 && data.Count[data.Last.Id]==1,"save before showing");
+        var window=catchShow;
+        Application.DoEvents();
+        var middle=(IntPtr)((window.ClientSize.Height/2<<16) | (window.ClientSize.Width/2));
+        SendMessage(window.Handle,0x0201,(IntPtr)1,middle);
+        SendMessage(window.Handle,0x0202,IntPtr.Zero,middle);
+        Application.DoEvents();
+        Console.WriteLine("Skipped={0} disposed={1} basket={2} awards={3}",catchShow==null,window.IsDisposed,fishingDialog!=null,data.Bag.Count);
+        RequireRecovery(catchShow==null && window.IsDisposed && fishingDialog!=null && data.Bag.Count==1,"skip opens basket");
+        animateCatch.PerformClick();
+        data.Due=FishingGame.Now-1000;
+        Lift();
+        RequireRecovery(!data.CatchAnimation && catchShow==null && data.Bag.Count==2,"disabled still awards");
+        fishingMode.PerformClick();
+        RequireRecovery(!previewCatch.Available && !animateCatch.Available && fishingDialog==null,"mode hides both entries");
+        Console.WriteLine("PASS: fullscreen preview, topmost, one award, click skip, disabled catch and mode");
     }
 
     void ExerciseRecovery()

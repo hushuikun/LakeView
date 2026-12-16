@@ -39,11 +39,11 @@ internal static class FishingTests
                 Assert(Ui.Select(dir,code),"write language");
                 Ui.Select(null,"auto");
                 Ui.Load(dir);
-                Assert(Ui.Choice==code && Ui.Group("species").Length==33 &&
-                    Fish.All.Select(f=>f.Name).Distinct().Count()==33,"language and species");
+                Assert(Ui.Choice==code && Ui.Group("species").Length==34 &&
+                    Fish.All.Select(f=>f.Name).Distinct().Count()==34,"language and species");
                 Assert(Fish.Baits.Length==Fish.Costs.Length && Fish.Lures.Length==Fish.Baits.Length &&
                     Fish.Tools.Length==Fish.Prices.Length && Fish.Effects.Length==Fish.Tools.Length,"inventory translations");
-                Assert(Fish.All.All(f=>f.Hint.Contains(Fish.Baits[f.Bait])),"species hints");
+                Assert(Fish.All.All(f=>f.Id==Fish.Mythic ? f.Hint==Ui.S("guide.stars") : f.Hint.Contains(Fish.Baits[f.Bait])),"species hints");
                 Assert(!Ui.Select(dir,"unknown") && Ui.Choice==code,"invalid selection");
             }
             Ui.Select(dir,"zh-CN");
@@ -69,7 +69,7 @@ internal static class FishingTests
             File.WriteAllText(path,"unknown");
             Ui.Load(dir);
             Assert(Ui.Choice=="auto","recover invalid preference");
-            Console.WriteLine("PASS: language preference, fallback, 33 species, hints and gear");
+            Console.WriteLine("PASS: language preference, fallback, 34 species, hints and gear");
         }
         finally
         {
@@ -82,10 +82,110 @@ internal static class FishingTests
             if(Directory.Exists(dir)) Directory.Delete(dir);
         }
     }
+    sealed class ShortWait : Random
+    {
+        public override double NextDouble() { return 1-Math.Exp(-1.1/14400); }
+    }
+
+    static void Wishes()
+    {
+        var water=Water(28,113,23,7,0);
+        var now=FishingGame.Now;
+        var path=Path.GetFullPath("dist/diagnostics/"+Guid.NewGuid().ToString("N")+".json");
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        try
+        {
+            // A 33-species legacy save with no animation or wish fields.
+            var legacy=new {Start=now, Due=now+3600000,Stock=new[]{0,5,0,0,0,0},
+                Count=Enumerable.Range(0,33).ToArray(), Best=Enumerable.Range(10,33).ToArray(), Coins=712};
+            File.WriteAllText(path,new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(legacy));
+            var game=new FishingGame(path,new Random(31),water,now);
+            Assert(game.Error==null && game.Data.CatchAnimation && game.Data.Wishes==0 &&
+                game.Data.Count.Length==34 && game.Data.Count[32]==32 && game.Data.Best[32]==42 &&
+                game.Data.Count[33]==0 && game.Data.Coins==712 && game.Data.Due==legacy.Due,"legacy 33 migration");
+            var clock=new WishingStars(new ShortWait());
+            Assert(!clock.Step(game,now,0,true) && !clock.Step(game,now+1000,1,true),"no early event");
+            Assert(!clock.Step(game,now+2000,2,false) && !clock.Step(game,now+60000,60,true),"hidden clock paused");
+            Assert(!clock.Step(game,now+61000,61,true) && clock.Step(game,now+61500,61.5,true) &&
+                !clock.Step(game,now+61500,61.5,true) && game.Data.Wishes==1,"two displays one event");
+            Assert(game.Equip(1,now+63000) && game.Data.Stock[1]==4 && game.Data.Wishes==0,"recast resets");
+            game.ToggleAnimation();
+            game.Wish(now+64000); game.Wish(now+65000);
+            var resumed=new FishingGame(path,new Random(32),water,now+66000);
+            Assert(!resumed.Data.CatchAnimation && resumed.Data.Wishes==2 && resumed.Data.Stock[1]==4,"resume same line");
+            Shot(resumed,0,"wishes",now+66000);
+            int bites=0;
+            resumed.Bite+=delegate{bites++;};
+            long min=resumed.Data.Start+600000;
+            Assert(resumed.Wish(now+68000) && resumed.Data.Due==min && resumed.Data.Hook==null && !resumed.Wish(now+69000),"ten minute floor");
+            resumed.Advance(min);
+            using(var panel=new FishDialog(resumed,delegate{}))
+            {
+                Assert(resumed.Data.Hook.Id==Fish.Mythic && !panel.VisibleSpecies().Contains(Fish.Mythic) && bites==1,"hidden until reeled");
+                Assert(resumed.Lift(min+500) && !resumed.Lift(min+501) && panel.VisibleSpecies().Contains(Fish.Mythic) &&
+                    resumed.Data.Wishes==0 && resumed.Data.Stock[1]==3 && resumed.Data.Count[Fish.Mythic]==1,"one catch, one new cast");
+            }
+            var other=new FishingGame(null,new Random(10),water,now);
+            other.Data.Due=now+7200000;
+            other.Data.Tools=2;
+            var fast=new WishingStars(new ShortWait());
+            Assert(!fast.Step(other,now,0,true) && fast.Step(other,now+1000,1,true),"reel compensation");
+            other.Wish(now+200000);
+            Assert(other.Wish(now+905000) && other.Data.Hook.Id==Fish.Mythic && other.Data.Due==now+905000,"instant mythic");
+            other.Advance(other.Data.Due+FishingGame.Window);
+            Assert(other.Data.Wishes==0 && other.Data.Escaped==1 && other.Data.Count[Fish.Mythic]==0,"escape hides mythic");
+            Assert(!other.Wish(other.Data.Due),"late star cannot replace regular bite");
+            Console.WriteLine("PASS: legacy migration, wish clock, reel, reload, mythical hook, escape, guide");
+        }
+        finally
+        {
+            foreach(string suffix in new[]{"",".bak",".next"}) if(File.Exists(path+suffix)) File.Delete(path+suffix);
+        }
+    }
+    static void Film()
+    {
+        var sky=new Sky(DateTimeOffset.Parse("2026-06-21T23:30:00+08:00"),new WeatherCity{latitude=28.2,longitude=112.97},
+            new WeatherReading{weather_code=0,cloud_cover=8},SeasonChoice.Summer,true,WaterScene.Sea);
+        Assert(WishingStars.Clear(sky,new SceneOptions()) && !WishingStars.Clear(sky,new SceneOptions{Minute=1140}) &&
+              !WishingStars.Clear(sky,new SceneOptions{Weather=WeatherChoice.Clear}),"live unforced sky");
+        var day=new Sky(DateTimeOffset.Parse("2026-06-21T09:30:00+08:00"),new WeatherCity{latitude=28.2,longitude=112.97},
+            new WeatherReading{weather_code=0,cloud_cover=8},SeasonChoice.Summer,true,WaterScene.Stream);
+        Assert(!WishingStars.Clear(day,new SceneOptions()),"daylight excluded");
+        using(var b=new Bitmap(800,450))
+        using(var g=Graphics.FromImage(b))
+        {
+            var motion=new Motion(13){Enabled=false,WishAge=1.24,WishSeed=284};
+            motion.Draw(g,b.Size,sky,1.24);
+            Assert(motion.Dirty(b.Size,sky).Top==0 && Enumerable.Range(0,100).Any(y=>Enumerable.Range(350,200).Any(x=>b.GetPixel(x,y).A>160)),"gold train without wildlife");
+            var durations=new System.Collections.Generic.HashSet<double>();
+            foreach(var f in Fish.All)
+            {
+                var landed=new Landing{Id=f.Id, Grams=(f.Min+f.Max)/2};
+                using(var film=new CatchFilm(landed,f.Secret ? sky : day,b.Size,false))
+                {
+                    Assert(durations.Add(film.Duration) && film.Duration<6,"unique timing "+f.Id);
+                    film.Paint(g,b.Size,1.4);
+                    film.Paint(g,b.Size,2.65);
+                    if(f.Id==Fish.Mythic || f.Id==23 || f.Id==15) b.Save("dist/landing-"+f.Id+".png",ImageFormat.Png);
+                    if(f.Id==1)
+                    {
+                        Directory.CreateDirectory("dist/landing-frames");
+                        for(int i=0;i<film.Duration*20;i++)
+                        {
+                            film.Paint(g,b.Size,i/20.0);
+                            b.Save("dist/landing-frames/"+i.ToString("D3")+".jpg",ImageFormat.Jpeg);
+                        }
+                    }
+                }
+            }
+        }
+        Console.WriteLine("PASS: 34 landing sequences, artwork, eligibility, software wishing stars");
+    }
     internal static void Run()
     {
         Languages();
-        Assert(Fish.All.Length==33 && Fish.All.Select((f,i)=>f.Id==i && f.Min>0 && f.Max>f.Min).All(x=>x),"species data");
+        Wishes(); Film();
+        Assert(Fish.All.Length==34 && Fish.All.Select((f,i)=>f.Id==i && f.Min>0 && f.Max>f.Min).All(x=>x),"species data");
         var water=Water(28,113,7,4,0);
         var random=new Random(128);
         double total=0,min=600,max=0;
@@ -115,7 +215,7 @@ internal static class FishingTests
         Assert(Water(-41,114,7,4,0).Season==3 && Water(47,114,7,4,0).Weight(Fish.All[17],1,0)==0,"south / polar habitat");
         var found=new bool[Fish.All.Length];
         for(int n=0;n<12000;n++)found[water.Pick(random,n%6,7).Id]=true;
-        Assert(found.All(b=>b),"all species attainable");
+        Assert(found.Take(Fish.Mythic).All(b=>b) && !found[Fish.Mythic],"ordinary rolls exclude mythic");
         long now=FishingGame.Now;
         string file=Path.GetFullPath("dist/diagnostics/"+Guid.NewGuid().ToString("N")+".json");
         try
@@ -324,6 +424,20 @@ internal static class FishingTests
     internal static void Render(GpuScene gpu)
     {
         var sky=new Sky(DateTimeOffset.Parse("2026-06-21T09:30:00+08:00"),new WeatherCity{latitude=28.2,longitude=112.97},new WeatherReading{weather_code=0,cloud_cover=8});
+        var star=new Motion(71){Enabled=false,Fishing=false,WishSeed=284};
+        gpu.Draw(sky,star,6,6);
+        using(var before=gpu.Snapshot())
+        {
+            star.WishAge=1.24;
+            gpu.Draw(sky,star,6,6);
+            using(var during=gpu.Snapshot())
+            {
+                int changed=0;
+                for(int y=0;y<240;y++)
+                for(int x=790;x<1230;x++) if(during.GetPixel(x,y).R>before.GetPixel(x,y).R+24) changed++;
+                Assert(changed>60,"GPU wish train on separate layer");
+            }
+        }
         var movement=new Motion(37);
         movement.Enabled=false;movement.Fishing=false;
         gpu.Draw(sky,movement,7,7);

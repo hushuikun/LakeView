@@ -99,7 +99,7 @@ scene.cancel	取消	取消	Cancel
 scene.save	保存	儲存	Save
 seasons	跟随现实|春|夏|秋|冬	跟隨現實|春|夏|秋|冬	Auto|Spring|Summer|Autumn|Winter
 conditions	跟随现实|晴天|多云|阴天|雾天|下雨|雷雨|下雪	跟隨現實|晴天|多雲|陰天|霧天|下雨|雷雨|下雪	Auto|Clear|Cloudy|Overcast|Fog|Rain|Thunderstorm|Snow
-species	鲫鱼|鲤鱼|草鱼|青鱼|鲢鱼|鳙鱼|团头鲂|白条|翘嘴鲌|马口鱼|宽鳍鱲|彩石鲋|黄颡鱼|鲶鱼|乌鳢|鳜鱼|大口黑鲈|罗非鱼|红鲫|麦穗鱼|细鳞鲴|泥鳅|黄鳝|鳗鲡|虹鳟|褐鳟|白斑狗鱼|河鲈|丁鱥|镜鲤|月华锦鲤|雾岚龙鲈|流霞金鳟	鯽魚|鯉魚|草魚|青魚|鰱魚|鱅魚|團頭魴|白條|翹嘴鮊|馬口魚|寬鰭鱲|彩石鮒|黃顙魚|鯰魚|烏鱧|鱖魚|大口黑鱸|羅非魚|紅鯽|麥穗魚|細鱗鯝|泥鰍|黃鱔|鰻鱺|虹鱒|褐鱒|白斑狗魚|河鱸|丁鱥|鏡鯉|月華錦鯉|霧嵐龍鱸|流霞金鱒	Crucian Carp|Common Carp|Grass Carp|Black Carp|Silver Carp|Bighead Carp|Wuchang Bream|Sharpbelly|Topmouth Culter|Chinese Hooksnout|Pale Chub|Rosy Bitterling|Yellow Catfish|Catfish|Northern Snakehead|Mandarin Fish|Largemouth Bass|Tilapia|Red Crucian Carp|Topmouth Gudgeon|Smallscale Yellowfin|Pond Loach|Asian Swamp Eel|Freshwater Eel|Rainbow Trout|Brown Trout|Northern Pike|European Perch|Tench|Mirror Carp|Moonlit Koi|Mistveil Bass|Sunset Gold Trout
+species	鲫鱼|鲤鱼|草鱼|青鱼|鲢鱼|鳙鱼|团头鲂|白条|翘嘴鲌|马口鱼|宽鳍鱲|彩石鲋|黄颡鱼|鲶鱼|乌鳢|鳜鱼|大口黑鲈|罗非鱼|红鲫|麦穗鱼|细鳞鲴|泥鳅|黄鳝|鳗鲡|虹鳟|褐鳟|白斑狗鱼|河鲈|丁鱥|镜鲤|月华锦鲤|雾岚龙鲈|流霞金鳟|星澜鳐鲤	鯽魚|鯉魚|草魚|青魚|鰱魚|鱅魚|團頭魴|白條|翹嘴鮊|馬口魚|寬鰭鱲|彩石鮒|黃顙魚|鯰魚|烏鱧|鱖魚|大口黑鱸|羅非魚|紅鯽|麥穗魚|細鱗鯝|泥鰍|黃鱔|鰻鱺|虹鱒|褐鱒|白斑狗魚|河鱸|丁鱥|鏡鯉|月華錦鯉|霧嵐龍鱸|流霞金鱒|星瀾魟鯉	Crucian Carp|Common Carp|Grass Carp|Black Carp|Silver Carp|Bighead Carp|Wuchang Bream|Sharpbelly|Topmouth Culter|Chinese Hooksnout|Pale Chub|Rosy Bitterling|Yellow Catfish|Catfish|Northern Snakehead|Mandarin Fish|Largemouth Bass|Tilapia|Red Crucian Carp|Topmouth Gudgeon|Smallscale Yellowfin|Pond Loach|Asian Swamp Eel|Freshwater Eel|Rainbow Trout|Brown Trout|Northern Pike|European Perch|Tench|Mirror Carp|Moonlit Koi|Mistveil Bass|Sunset Gold Trout|Starwake Koi
 waters	各地湖泊|温水湖|冷水湖|暖水湖	各地湖泊|溫水湖|冷水湖|暖水湖	All lakes|Temperate lake|Cold lake|Warm lake
 periods	清晨|白天|傍晚|夜间	清晨|白天|傍晚|夜間	Dawn|Day|Dusk|Night
 baits	面团|嫩玉米|雾化饵|小鱼虾|螺肉|红虫	麵糰|嫩玉米|霧化餌|小魚蝦|螺肉|紅蟲	Dough|Sweetcorn|Groundbait|Fish & shrimp|Snail meat|Bloodworms
@@ -146,6 +146,13 @@ fish.toBasket	查看鱼篓   {0} 尾	查看魚簍   {0} 尾	View basket  ({0})
 guide.count	已收录  {0} / {1}     ·     选择剪影查看偏好	已收錄  {0} / {1}     ·     選擇剪影查看偏好	{0} / {1} found   ·   Select a silhouette for clues
 guide.unknown	未发现	未發現	Undiscovered
 guide.clue	发现线索   ·   {0}	探索線索   ·   {0}	Clue   ·   {0}
+catch.switch	收鱼动画	收魚動畫	Catch animation
+catch.skip	点击或按 Esc 跳过	點擊或按 Esc 跳過	Click or press Esc to skip
+catch.landed	成功入篓	成功入簍	Landed
+catch.preview	预览收鱼动画	預覽收魚動畫	Preview catch animation
+guide.myth	神话	神話	Mythic
+guide.stars	同一竿遇见三颗金色许愿流星，任何鱼饵均可。	同一竿遇見三顆金色許願流星，任何魚餌皆可。	See three golden wishing stars in one cast. Any bait works.
+fish.wishes	本竿许愿流星  {0} / 3	本竿許願流星  {0} / 3	Wishing stars this cast  {0} / 3
 guide.secret	珍藏	珍藏	Rare
 guide.best	{0}     /     {1} 尾     /     最重 {2}	{0}     /     {1} 尾     /     最重 {2}	{0}     /     Caught  {1}     /     Best  {2}
 guide.hint	偏好     {0}	偏好     {0}	Prefers   {0}

@@ -240,7 +240,7 @@ internal sealed class GpuScene : IDisposable
         Four("fishing",movement.Fishing ? pose.RodEnd.X : -1,pose.RodEnd.Y,pose.Foot.X,pose.Foot.Y);
         Four("tug",pose.Depth,pose.Lean,pose.Tension,pose.Wake);
         Four("squall",storm.Gust,storm.Flash,storm.X,(int)sky.Water);
-        bool animated=movement.Current!=Motion.Visitor.None || Motion.Falling(sky);
+        bool animated=movement.Wishing || movement.Current!=Motion.Visitor.None || Motion.Falling(sky);
         if(animated)
         {
             using(var g=Graphics.FromImage(overlay))

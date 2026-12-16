@@ -238,6 +238,11 @@ internal sealed class FishDialog : Form
         T(biting?Ui.S("fish.bite"):Ui.F("fish.wait",stamp),51,139,490,49,30,White,true);
         T(Ui.S(biting?"fish.limit":"fish.background"),53,190,520,27,15,White);
         T(Ui.F("fish.stats",d.Count.Sum(),d.Count.Count(n=>n>0),d.Escaped),53,225,520,25,14,White);
+        if(d.Wishes>0)
+        {
+            Box(560,218,244,35,C(0x183a49),14);
+            T(Ui.F("fish.wishes",d.Wishes),560,218,244,35,14,C(0xffdf91),true,1);
+        }
         if(biting)
         {
             Box(602,138,202,66,C(0xb34821),13);
@@ -273,8 +278,11 @@ internal sealed class FishDialog : Form
         Box(760,307,52,26,d.Notify?Sea:C(0x94aaa8),13);
         g.FillEllipse(Brushes.White,d.Notify?789:763,310,20,20);
         Hit(559,301,255,38,game.Notifications);
-        T(Ui.S(d.Notify?"fish.alertOn":"fish.alertOff"),560,338,257,24,13,Muted);
-        T(Ui.S("fish.shortcut"),560,363,261,24,13,Muted);
+        T(Ui.S("catch.switch"),560,338,197,34,17,Ink,true);
+        Box(760,342,52,26,d.CatchAnimation?Sea:C(0x94aaa8),13);
+        g.FillEllipse(Brushes.White,d.CatchAnimation?789:763,345,20,20);
+        Hit(559,339,255,33,game.ToggleAnimation);
+        T(Ui.S("fish.shortcut"),560,373,261,24,13,Muted);
         using(var pen=new Pen(Edge))g.DrawLine(pen,562,402,814,402);
         T(Ui.S("fish.log"),560,410,200,35,16,Ink,true);
         if(d.Last!=null && !biting && d.Message!="log.recast")Art(d.Last.Id,611,443,150,true);
@@ -307,9 +315,9 @@ internal sealed class FishDialog : Form
         int choice=ids[selection];var f=Fish.All[choice];
         Box(28,502,808,90,Ink,12);
         T(d.Count[choice]==0?Ui.F("guide.clue",(selection+1).ToString("00")):
-            (f.Secret?Ui.S("guide.secret")+"   ·   ":"")+Ui.F("guide.best",f.Name,d.Count[choice],Fish.Mass(d.Best[choice])),
+            (f.Secret?Ui.S(f.Id==Fish.Mythic?"guide.myth":"guide.secret")+"   ·   ":"")+Ui.F("guide.best",f.Name,d.Count[choice],Fish.Mass(d.Best[choice])),
             48,511,760,32,16,White,true);
-        T(Ui.F("guide.hint",f.Hint),48,543,764,43,14,C(0xb9ddd3),false,0,true);
+        T(f.Id==Fish.Mythic ? f.Hint : Ui.F("guide.hint",f.Hint),48,543,764,43,14,C(0xb9ddd3),false,0,true);
     }
     void Basket()
     {

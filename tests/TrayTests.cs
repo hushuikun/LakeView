@@ -106,6 +106,8 @@ internal static class TrayTests
             handler.Invoke(form,new object[]{e});
         };
         click(782,318);ok&=!game.Data.Notify;
+        click(782,355);ok&=!game.Data.CatchAnimation;
+        click(782,355);ok&=game.Data.CatchAnimation;
         click(573,33);click(339,222);
         ok&=game.Data.Stock[1]==5 && game.Data.Coins==72;
         click(275,36);click(264,376);

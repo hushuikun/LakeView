@@ -17,10 +17,24 @@ internal sealed class DesktopEvents : NativeWindow, IDisposable
     [DllImport("wtsapi32.dll")] static extern bool WTSRegisterSessionNotification(IntPtr handle,int flags);
     [DllImport("wtsapi32.dll")] static extern bool WTSUnRegisterSessionNotification(IntPtr handle);
 
-    internal DesktopEvents()
+    // WTSINFOEXW on x64: 4-byte level, 4 bytes padding, then
+    // the level-one session ID, connection state and lock flags.
+    [DllImport("wtsapi32.dll")] static extern bool WTSQuerySessionInformationW(IntPtr server,int session,int info,out IntPtr buffer,out int bytes);
+    [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr buffer);
+    internal static int LockFlag()
+    {
+        IntPtr data; int length;
+        if(!WTSQuerySessionInformationW(IntPtr.Zero,-1,25,out data,out length)) return -1;
+        try {return length>=20 && Marshal.ReadInt32(data)==1 ? Marshal.ReadInt32(data,16) : -1;}
+        finally {WTSFreeMemory(data);}
+    }
+
+    internal DesktopEvents(bool verify)
     {
         CreateHandle(new CreateParams { Caption="LakeView.DesktopEvents", ExStyle=0x80 });
         RegisterSession();
+        // Starting during a lock misses the previous WM_WTSSESSION_CHANGE.
+        if(!verify && registered) locked=LockFlag()==0;
     }
 
     internal void RegisterSession()

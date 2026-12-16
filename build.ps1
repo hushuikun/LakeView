@@ -56,13 +56,13 @@ try {
         'src\App\Ui.cs','src\App\RenderOptions.cs','src\App\BiteAlerts.cs',
         'src\Weather\Cities.cs','src\Weather\ForecastModel.cs','src\Weather\WindowsLocation.cs','src\Weather\WeatherDialog.cs',
         'src\App\Bootstrap.cs','src\App\DesktopCoverage.cs','src\App\SceneOptions.cs','src\Weather\DesktopWeather.cs',
-        'src\Fishing\Fishing.cs','src\Fishing\FishDialog.cs',
+        'src\Fishing\Fishing.cs','src\Fishing\FishDialog.cs','src\Fishing\CatchShow.cs','src\Fishing\WishingStars.cs',
         'src\Rendering\StarField.cs','src\Rendering\Storm.cs','src\Rendering\GpuScene.cs',
         'src\Rendering\Landscape.cs','src\Rendering\Sky.cs','src\Rendering\Motion.cs'
     )
     $sources += 'src\App\DesktopEvents.cs','src\App\DesktopShell.cs','src\App\Wallpaper.cs','src\App\SceneDialog.cs','src\Weather\WeatherSettings.cs'
     if ($Test) {
-        $sources += 'tests\Checks.cs','tests\RecoveryTests.cs','tests\WeatherTests.cs','tests\FishingTests.cs'
+        $sources += 'tests\Checks.cs','tests\SoakTests.cs','tests\RecoveryTests.cs','tests\WeatherTests.cs','tests\FishingTests.cs'
         & $compiler @options /target:exe /out:dist\Checks.exe /main:Bootstrap /define:CHECKS @sources
         if ($LASTEXITCODE) { throw 'Checks did not compile' }
         $flags = @()
