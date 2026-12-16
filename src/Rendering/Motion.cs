@@ -1,0 +1,327 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+
+internal sealed class Motion
+{
+    internal enum Visitor { None, Flock, Ducks, Fireflies }
+    private readonly Random random;
+    private readonly double[] noise = new double[2048];
+    internal Visitor Current { get; private set; }
+    private double start, duration, next;
+    private int count, direction;
+    private float height;
+    internal bool Enabled = true;
+
+    internal Motion(int seed)
+    {
+        random = new Random(seed);
+        for (int i = 0; i < noise.Length; ++i) noise[i] = random.NextDouble();
+        next = 2 + random.NextDouble() * 4;
+    }
+
+    internal void Begin(Visitor kind, double now)
+    {
+        Current = kind;
+        start = now;
+        duration = kind == Visitor.Flock ? 18 + random.Next(9) : 29 + random.Next(17);
+        count = kind == Visitor.Flock ? random.Next(3, 8) : random.Next(2, 5);
+        direction = random.Next(2) == 0 ? 1 : -1;
+        height = random.Next(48, 120);
+    }
+
+    internal void Update(double now, Sky sky)
+    {
+        if (Current != Visitor.None && (!Enabled || now >= start + duration))
+        {
+            Current = Visitor.None;
+            next = now + random.Next(19, 61);
+        }
+        if (!Enabled || Current != Visitor.None || now < next) return;
+        bool wet = Falling(sky);
+        if (sky.Light < 0.28)
+            Begin(!wet && random.Next(4) != 0 ? Visitor.Fireflies : Visitor.Ducks, now);
+        else
+            Begin(random.Next(3) < (wet ? 2 : 1) ? Visitor.Ducks : Visitor.Flock, now);
+    }
+
+    internal static bool Falling(Sky sky)
+    {
+        return sky.Weather != null && (sky.Weather.Rain || sky.Weather.Snow);
+    }
+
+    // Only the water and active wildlife need to repaint in dry weather.
+    internal Rectangle Dirty(Size size, Sky sky)
+    {
+        if (Falling(sky)) return new Rectangle(Point.Empty, size);
+        return Rectangle.FromLTRB(0, (int)(size.Height * (Current == Visitor.Flock ? 0 : 0.53)),
+            size.Width, Current == Visitor.Fireflies ? size.Height : (int)Math.Ceiling(size.Height * 0.82));
+    }
+
+    internal void Draw(Graphics g, Size size, Sky sky, double t, bool gpu = false)
+    {
+        var state = g.Save();
+        g.ScaleTransform(size.Width / 1000f, size.Height / 420f);
+        float aspect = size.Width * 0.42f / size.Height;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var storm = Storm.At(sky.Weather,t);
+        bool thunder = sky.Weather != null && sky.Weather.weather_code >= 95;
+        if (!gpu && thunder)
+        {
+            using(var wash = new LinearGradientBrush(new Rectangle(0,0,1000,420),
+                Color.FromArgb(152,8,17,39),Color.FromArgb(61,12,31,53),90f))
+                g.FillRectangle(wash,0,0,1000,420);
+            if (storm.Flash>.002)
+            {
+                float x=(float)storm.X*1000;
+                Landscape.Glow(g,x,95,248,191,Color.LightSteelBlue,(int)(130*storm.Flash));
+                Landscape.Glow(g,x,298,118,35,Color.LightCyan,(int)(76*storm.Flash));
+                var local=g.Save();
+                g.TranslateTransform(x-187.5f,5);
+                g.ScaleTransform(1000f/2048f, .245f);
+                storm.PaintChannel(g,storm.Flash);
+                g.Restore(local);
+            }
+        }
+        if (!gpu) using (var shimmer = new Pen(Color.White, 0.56f))
+        {
+            for (int i = 0; i < 125; ++i)
+            {
+                double phase = t * (0.8 + noise[i]) + i * 2.4;
+                float x = (float)(230 + 488 * noise[i + 140] + 3 * Math.Sin(phase));
+                float y = (float)(232 + 90 * noise[i + 290]);
+                shimmer.Color = Color.FromArgb((int)((34 + sky.Light * 38) * (1 + Math.Cos(phase))), 255, 250, 219);
+                g.DrawLine(shimmer, x, y, x + 1 + 10 * (float)noise[i + 445], y);
+            }
+        }
+        if (!gpu) FloatOnLake(g, sky, t);
+        if (sky.Weather != null && sky.Weather.Rain)
+        {
+            using (var ring = new Pen(Color.White, 0.4f))
+            for (int i = 0; i < (thunder ? 90 + (int)(39*storm.Gust) : 68); ++i)
+            {
+                double wave = t * (0.48 + noise[i + 40] * 0.75) + noise[i];
+                int sample = (int)(wave % (thunder ? 1880 : 1960)) + i;
+                float x = 215 + (float)noise[sample] * 513;
+                float y = 236 + (float)noise[sample + 11] * 84;
+                float age = (float)(wave % 1);
+                float radius = (1 + age * 6) * (y - 204) / 105;
+                ring.Color = Color.FromArgb((int)(145 * (1 - age) * (1 - age)), 238, 249, 252);
+                g.DrawEllipse(ring, x - radius, y - radius * 0.22f, 2 * radius, radius * 0.44f);
+            }
+        }
+        double p = duration > 0 ? (t - start) / duration : 0;
+        if (Current != Visitor.None)
+        {
+            var local = g.Save();
+            if (direction < 0) { g.TranslateTransform(1000, 0); g.ScaleTransform(-1, 1); }
+            if (Current == Visitor.Flock) Flock(g, t, p, aspect, sky.Light);
+            if (Current == Visitor.Ducks) Ducks(g, t, p, aspect, sky.Light);
+            if (Current == Visitor.Fireflies) Fireflies(g, t, p, aspect);
+            g.Restore(local);
+        }
+        if (Falling(sky)) Precipitation(g, t, aspect, sky.Weather, storm);
+        g.Restore(state);
+    }
+
+    // Projected from the same seated camera as the rod in shore.py.
+    internal static readonly PointF Tip = new PointF(1218,639);
+    internal static PointF Bobber(Sky sky, double t)
+    {
+        double wave=Math.Sin(2.4*t)+.46*Math.Sin(3.81*t);
+        bool storm=sky.Weather!=null && sky.Weather.weather_code>=95;
+        return new PointF((float)(1126.15+2.2*Math.Sin(.91*t)),
+            (float)(724.71+wave*(1.05+.45*sky.Wind+(storm ? .74 : 0))));
+    }
+
+    internal bool Fishing=true;
+    internal double BiteAge=-1, Pull=1;
+    internal int BiteSeed;
+    internal struct Pose
+    {
+        internal PointF Foot;
+        internal float Depth, Lean, Tension, Wake;
+    }
+    // Step response of an underdamped spring. Each short tug has a release,
+    // so the float resurfaces with a small overshoot, then settles.
+    static double Spring(double seconds,double drag,double speed)
+    {
+        if(seconds<=0) return 0;
+        return 1-Math.Exp(-drag*seconds)*(Math.Cos(speed*seconds)+drag/speed*Math.Sin(speed*seconds));
+    }
+    internal Pose FloatPose(Sky sky,double t)
+    {
+        var p=new Pose { Foot=Bobber(sky,t), Lean=(float)(.049*Math.Sin(t*2.4)+.03*sky.Wind), Wake=-1 };
+        if(BiteAge<0 || BiteAge>=60) return p;
+        double a=BiteAge, down=0,slide=0,lean=0,force=0;
+        double k=BiteSeed*.731;
+        for(int i=0;i<42;i++)
+        {
+            double onset=i==0 ? 0 : i==1 ? .48 : 1.12+(i-2)*1.57+.34*Math.Sin(i*2.7+k);
+            double dt=a-onset;
+            if(dt<0) break;
+            if(dt>3.4) continue;
+            double length=i<2 ? .15 : .36+.23*(1+Math.Cos(i*1.9+k));
+            double power=i<2 ? .34 : .89+.28*Math.Cos(i*2.17+k);
+            double direction=Math.Sin(i*1.31+k);
+            double impulse=Spring(dt,5.8,10.2)-Spring(dt-length,5.8,10.2);
+            double drift=Spring(dt,2.85,4.5)-Spring(dt-length,2.85,4.5);
+            down+=power*impulse;
+            slide+=power*direction*drift;
+            lean+=direction*impulse;
+            force+=power*Math.Max(0,drift);
+            if(dt<1.55) p.Wake=(float)(dt/1.55);
+        }
+        p.Depth=(float)Math.Max(-3,Math.Min(16,down*14*Pull));
+        p.Tension=(float)Math.Min(1,force*Pull);
+        p.Lean+=(float)(.41*lean);
+        p.Foot.X+=(float)(11*slide*Pull+3*Math.Sin(a*1.76)*p.Tension);
+        p.Foot.Y+=(float)(2.7*force);
+        return p;
+    }
+
+    private void FloatOnLake(Graphics g, Sky sky, double t)
+    {
+        if(!Fishing) return;
+        var state=g.Save();
+        g.ScaleTransform(1000f/1920,420f/1080);
+        Pose p=FloatPose(sky,t);
+        float x=p.Foot.X, y=p.Foot.Y;
+        float h=Math.Max(0,13-p.Depth),end=x+h*p.Lean;
+        int brightness=(int)(68+187*sky.Light);
+        using (var thread=new Pen(Color.FromArgb(brightness/2,217,235,242),.9f))
+        using (var paint=new SolidBrush(Color.FromArgb(brightness,brightness/5,12)))
+        {
+            float midX=(Tip.X+end)*.5f+4*(1-p.Tension), midY=(Tip.Y+y-h)*.5f;
+            g.DrawBezier(thread,Tip.X,Tip.Y,midX,midY,midX,midY,end,y-h);
+            var body=g.Save();
+            g.SetClip(new RectangleF(x-24,y-28,48,28),CombineMode.Intersect);
+            thread.Color=Color.FromArgb(brightness,226,233,216);
+            g.DrawLine(thread,end,y-h,x,y);
+            g.FillRectangle(paint,end-.75f,y-h,1.5f,4);
+            g.FillEllipse(paint,x-2.4f,y-6+p.Depth,4.8f,5);
+            g.Restore(body);
+            float progress=p.Wake<0 ? (float)(t*.41%1) : p.Wake;
+            float r=5+progress*(p.Wake<0 ? 17 : 44);
+            thread.Color=Color.FromArgb((int)(brightness*(p.Wake<0 ? .42 : .93)*(1-progress)),227,245,250);
+            g.DrawEllipse(thread,x-r,y-r*.16f,2*r,.32f*r);
+            if(p.Wake>=0) g.DrawEllipse(thread,x-r*.68f,y-r*.12f,1.36f*r,.24f*r);
+        }
+        g.Restore(state);
+    }
+
+    private void Flock(Graphics g, double t, double p, float aspect, double light)
+    {
+        using (var ink = new SolidBrush(Color.FromArgb((int)(170 + 45 * light), 27, 49, 65)))
+        {
+            for (int i = 0; i < count; ++i)
+            {
+                double beat = t * (10 + noise[i] * 2) + i * 7.1;
+                float flap = (float)(Math.Sin(beat) * (0.53 + 0.47 * Math.Cos(beat * 0.12)) - 0.28);
+                float x = (float)(-30 + p * 1210 - i * 23 + Math.Sin(i * 4) * 6);
+                float y = height + (float)(13 * Math.Sin(p * 5 + i * 0.21) + (i % 2 == 0 ? -1 : 1) * i * 3 + Math.Cos(beat) * 0.6);
+                var saved = g.Save();
+                g.TranslateTransform(x, y);
+                float scale = 0.75f + (float)noise[19 + i] * 0.52f;
+                g.ScaleTransform(scale, scale * aspect);
+                g.RotateTransform((float)Math.Sin(t + i) * 8);
+                g.FillEllipse(ink, -3, -1, 7, 2);
+                g.FillPolygon(ink, new[] { new PointF(-2, 0), new PointF(-6, -1), new PointF(-5, 1) });
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    using (var wing = new GraphicsPath())
+                    {
+                        float tip = 7 * flap + side;
+                        wing.AddBezier(-2, 0, side * 3, tip * 0.58f, side * 6, tip - 1, side * 10, tip);
+                        wing.AddBezier(side * 10, tip, side * 6, tip - 1.9f, side * 4, tip * 0.72f - 2, 1, 0);
+                        g.FillPath(ink, wing);
+                    }
+                }
+                g.Restore(saved);
+            }
+        }
+    }
+
+    private void Ducks(Graphics g, double t, double p, float aspect, double light)
+    {
+        int alpha = (int)(255 * Sky.Ease(Math.Min(p, 1 - p) * 10));
+        using (var body = new SolidBrush(Color.FromArgb(alpha, 74, 58, 50)))
+        using (var breast = new SolidBrush(Color.FromArgb(alpha, 95 + (int)(110 * light), 99 + (int)(94 * light), 102 + (int)(76 * light))))
+        using (var head = new SolidBrush(Color.FromArgb(alpha, 22, 61, 58)))
+        using (var bill = new SolidBrush(Color.FromArgb(alpha, 242, 173, 80)))
+        using (var wake = new Pen(Color.FromArgb(alpha / 2, 233, 237, 218), 0.6f))
+        using (var shade = new SolidBrush(Color.FromArgb(alpha / 3, 21, 52, 63)))
+        {
+            for (int i = 0; i < count; i++)
+            {
+                var saved = g.Save();
+                float x = (float)((direction > 0 ? 190 : 690) + 185 * p - 21 * i + 3 * Math.Sin(i * 3 + t * 0.4));
+                float y = (float)(244 + height / 10 + Math.Sin(t * 0.72 + i) * 1.3 + 4 * Math.Sin(i * 4));
+                g.TranslateTransform(x, y);
+                float scale = i == 0 ? 1.52f : 0.94f;
+                g.ScaleTransform(scale, scale * Math.Min(1, aspect));
+                float tail = (float)(25 + 4 * Math.Sin(3 * t + i));
+                g.DrawBezier(wake, 4, 0, -2, 1, -8, 1, -tail, 4);
+                g.DrawLine(wake, -3, -1, -tail, -3);
+                g.FillEllipse(shade, -9, 0, 17, 2.4f);
+                g.FillEllipse(breast, -7, -5, 14, 5.5f);
+                g.FillEllipse(body, -7.6f, -5, 10.5f, 4);
+                g.TranslateTransform(5.5f, -5 + (float)Math.Sin(t * 2 + i) * 0.45f);
+                g.FillEllipse(i == 0 ? head : body, -2.5f, -3.3f, 5, 5);
+                g.FillEllipse(bill, 1.6f, -1, 3.6f, 1.3f);
+                g.Restore(saved);
+            }
+        }
+    }
+
+    private void Fireflies(Graphics g, double t, double p, float aspect)
+    {
+        double fade = Sky.Ease(Math.Min(p, 1 - p) * 6);
+        using (var light = new SolidBrush(Color.White))
+        for (int i = 0; i < 31; ++i)
+        {
+            double a = fade * Math.Pow(0.5 + 0.5 * Math.Sin(i * 4 + t * (0.9 + noise[i])), 2);
+            float x = (float)(noise[i + 23] * 1000 + 14 * Math.Sin(t * 0.45 + i * 6.7));
+            float y = (float)(348 + 53 * noise[i + 68] + 10 * Math.Cos(i + t * 0.64));
+            Landscape.Glow(g, x, y, 8, 8 * aspect, Color.Khaki, (int)(120 * a));
+            light.Color = Color.FromArgb((int)(235 * a), 255, 246, 143);
+            g.FillEllipse(light, x - 1, y - aspect, 2, 2 * aspect);
+        }
+    }
+
+    private void Precipitation(Graphics g, double t, float aspect, WeatherReading weather, Storm storm)
+    {
+        bool snow = weather.Snow;
+        bool thunder = weather.weather_code >= 95;
+        double density = 468 + 256*storm.Gust;
+        int n = snow ? 220 : thunder ? (int)density : 350;
+        // Integrate the gust rather than multiplying elapsed time by the
+        // changing wind speed, so the streaks keep moving continuously.
+        double push = thunder ? 128*t - 64*Math.Cos(.68*t) - 20*Math.Cos(1.21*t+.6) - 56*Math.Cos(.23*t+1) : 0;
+        using (var rain = new Pen(Color.FromArgb(95, 217, 233, 243), 0.65f))
+        using (var flake = new SolidBrush(Color.FromArgb(188, 244, 249, 255)))
+        for (int i = 0; i < n; i++)
+        {
+            double depth = noise[i + 630];
+            double speed = (snow ? 0.075 : thunder ? .79 : 0.61) * (0.6 + depth);
+            float y = (float)(((noise[i] + t * speed) % 1) * 450 - 15);
+            if (thunder)
+            {
+                double fall = 450*speed;
+                double cross = .23+.09*depth;
+                double slope = cross + (48+160*storm.Gust)/fall;
+                float px = (float)((noise[i+1310]*1090 + push + y*cross + 1090)%1090-45);
+                float length = (float)((3.2+10.3*depth)*(.89+.39*storm.Gust));
+                double fade = Sky.Ease((density-i)/48);
+                rain.Width = (float)(.32+.53*depth);
+                rain.Color = Color.FromArgb((int)(fade*(47+52*depth+20*storm.Flash)),201,222,242);
+                g.DrawLine(rain,px,y,px+length*(float)slope,y+length);
+                continue;
+            }
+            float x = (float)((noise[i + 1310] * 1040 + (snow ? 21 : 2) * Math.Sin(i + t * 0.6) - y * 0.12 + 1040) % 1040 - 20);
+            float r = (float)(0.6 + depth * 2.3);
+            if (snow) g.FillEllipse(flake, x, y, r, r * aspect);
+            else g.DrawLine(rain, x, y, x - r * 0.52f, y + r * 4);
+        }
+    }
+}

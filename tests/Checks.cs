@@ -1,0 +1,470 @@
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Diagnostics;
+using System.Linq;
+using System.Windows.Forms;
+
+internal static class Checks
+{
+    static WeatherCity city = new WeatherCity { name = "长沙市", latitude = 28.19874, longitude = 112.97087 };
+    static void Check(bool condition, string name)
+    {
+        if (!condition) throw new Exception("Failed: " + name);
+    }
+
+    static GpuScene gpu;
+    static Sky Render(string file, string when, int code, double cloud, Motion.Visitor kind, double? sample = null)
+    {
+        var reading = new WeatherReading { weather_code = code, cloud_cover = cloud };
+        if (sample.HasValue) reading = new SceneOptions { Weather = code == 95 ? WeatherChoice.Thunder : WeatherChoice.Rain }.Conditions(null);
+        var scene = new Sky(DateTimeOffset.Parse(when), city, reading);
+        var watch = Stopwatch.StartNew();
+        using (var image = new Bitmap(1600, 900, PixelFormat.Format32bppPArgb))
+        using (var g = Graphics.FromImage(image))
+        {
+
+            var movement = new Motion(7);
+            movement.Begin(kind, 0);
+            double t = sample ?? (kind == Motion.Visitor.Flock ? 7 : 17);
+            if (gpu == null)
+            {
+                Landscape.Draw(g, image.Size, scene);
+                movement.Draw(g, image.Size, scene, t);
+            }
+            else
+            {
+                gpu.Draw(scene, movement, t, t*scene.Wind);
+                using (var result = gpu.Snapshot()) g.DrawImageUnscaled(result, 0, 0);
+            }
+            Console.WriteLine("{0}: sun {1:F1}/{2:F1} moon {3:F1}/{4:F1} phase {5:P0} {6}ms", file, scene.Sun.Azimuth, scene.Sun.Altitude, scene.Moon.Azimuth, scene.Moon.Altitude, scene.Fraction, watch.ElapsedMilliseconds);
+            image.Save("dist/" + file + ".png", ImageFormat.Png);
+            using (var small = new Bitmap(image, 800, 450)) small.Save("dist/" + file + "-small.png", ImageFormat.Png);
+        }
+        return scene;
+    }
+
+    // A window should be a small light source. The old one-row glow
+    // produced long warm columns extending through the roofs and shore.
+    static void CheckWindows(Sky night)
+    {
+        var idle = new Motion(17);
+        foreach (double t in new[] { 17.0, 64.0, 132.0 })
+        {
+            gpu.Draw(night, idle, t, t*night.Wind);
+            using (var frame = gpu.Snapshot())
+            {
+                int longest = 0, bright = 0;
+                for (int x = 1060; x < 1440; ++x)
+                {
+                    int run = 0;
+                    for (int y = 446; y < 477; ++y)
+                    {
+                        var color = frame.GetPixel(x,y);
+                        run = color.R - color.B > 30 ? run + 1 : 0;
+                        if (color.R - color.B > 72) bright++;
+                        longest = Math.Max(longest, run);
+                    }
+                }
+                Console.WriteLine("Windows t={0} bright={1} longest={2}px", t, bright, longest);
+                Check(bright >= 4 && longest <= 7, "visible window cores without vertical streaks");
+            }
+        }
+    }
+
+    static PointF FloatCenter(Bitmap frame)
+    {
+        int count=0, sumX=0, sumY=0;
+        for(int y=585; y<614; y++)
+        for(int x=926; x<950; x++)
+        {
+            Color c=frame.GetPixel(x,y);
+            if(c.R<=c.B+60 || c.R<=c.G+60) continue;
+            count++; sumX+=x; sumY+=y;
+        }
+        Check(count>=5, "red float on open water");
+        return new PointF((float)sumX/count,(float)sumY/count);
+    }
+
+    static void CheckFishing(Sky sky)
+    {
+        Motion idle=new Motion(17) { Enabled=false };
+        PointF first;
+        gpu.Draw(sky,idle,.5,.5*sky.Wind);
+        using(var frame=gpu.Snapshot())
+        {
+            first=FloatCenter(frame);
+            // Probe the visible slice of the full-size creel near the right edge.
+            var wicker=frame.GetPixel(1557,797);
+            Check(wicker.R>wicker.B+24, "wicker creel on right bank");
+            int brass=0;
+            for(int y=775; y<835; y++)
+            for(int x=1320; x<1415; x++)
+            {
+                var color=frame.GetPixel(x,y);
+                if(color.R-color.B>64 && color.R>145) brass++;
+            }
+            Check(brass>40,"foreground spool visible above taskbar");
+        }
+        gpu.Draw(sky,idle,1.94,1.94*sky.Wind);
+        using(var frame=gpu.Snapshot())
+        {
+            var second=FloatCenter(frame);
+            float scale=frame.Width/1920f;
+            Check(first.X<(Motion.Tip.X-60)*scale && first.Y>Motion.Tip.Y*scale &&
+                  second.Y<780*scale, "float beyond the shallows");
+            Check(first.Y>second.Y+.5, "float bobs with wildlife disabled");
+            Console.WriteLine("Float: {0} -> {1}",first,second);
+        }
+    }
+
+    static void Animated(Sky sky)
+    {
+        var idle = new Motion(17);
+        gpu.Draw(sky,idle,1,sky.Wind);
+        using(var first = gpu.Snapshot())
+        {
+            gpu.Draw(sky,idle,6,6*sky.Wind);
+            using(var second = gpu.Snapshot())
+            {
+                int clouds = 0, lake = 0, reeds = 0;
+                for(int y=0;y<900;y+=6)
+                for(int x=0;x<1600;x+=6)
+                {
+                    var a=first.GetPixel(x,y);
+                    var b=second.GetPixel(x,y);
+                    if(Math.Abs(a.R-b.R)+Math.Abs(a.G-b.G)+Math.Abs(a.B-b.B)<8) continue;
+                    if(y<210) clouds++;
+                    if(y>498 && y<715 && x>400 && x<1200) lake++;
+                    if(y>505 && y<677 && (x<159 || x>1515)) reeds++;
+                }
+                Console.WriteLine("Moving sample counts: sky={0}, water={1}, reeds={2}",clouds,lake,reeds);
+                Check(clouds>200 && lake>120 && reeds>30,"animated scenery without visitors");
+            }
+        }
+    }
+
+    static void CheckCatalog(Sky day, Sky night)
+    {
+        Check(StarField.Count==8920 && StarField.Visibility(day)==0, "catalogue or daylight");
+        DateTimeOffset now=DateTimeOffset.Parse("2026-07-14T23:00:00+08:00");
+        var sky=new Sky(now,city,new WeatherReading { cloud_cover=4 });
+        var size=new Size(1600,900);
+        int[] pixels=new int[size.Width*size.Height/2], other=new int[pixels.Length];
+        StarField.Render(pixels,size,sky);
+        StarField.Render(other,size,new Sky(now.ToUniversalTime(),city,sky.Weather));
+        Check(pixels.SequenceEqual(other),"identical star field for same instant");
+        int cool=0,warm=0,bright=0,faint=0;
+        foreach(int p in pixels)
+        {
+            int r=(p>>16)&255, g=(p>>8)&255, b=p&255;
+            if(r-b>22) warm++;
+            if(b-r>22) cool++;
+            if(g>120) bright++;
+            if(g>=10 && g<60) faint++;
+        }
+        Console.WriteLine("Star pixels: warm={0}, cool={1}, bright={2}, faint={3}",warm,cool,bright,faint);
+        Check(cool>5 && warm>5 && bright>12 && faint>bright*4, "stellar hues and brightness distribution");
+        StarField.Render(other,size,new Sky(now.AddHours(1),city,sky.Weather));
+        Check(!pixels.SequenceEqual(other),"rotation with time");
+        StarField.Render(other,size,new Sky(now,new WeatherCity{latitude=-31,longitude=19},sky.Weather));
+        Check(!pixels.SequenceEqual(other),"location-dependent sky");
+        StarField.Render(other,size,night);
+        int moon=(int)(night.Moon.Y*size.Height/420)*size.Width+(int)(night.Moon.X*size.Width/1000);
+        Check(other[moon]==0, "moon occlusion");
+        foreach(int code in new[]{3,45,63,73,95})
+        {
+            StarField.Render(other,size,new Sky(now,city,new WeatherReading{ weather_code=code }));
+            Check(!other.Any(p=>p!=0),"hidden stars in weather "+code);
+        }
+        if(gpu==null) return;
+        var motion=new Motion(21);
+        gpu.Draw(sky,motion,1,0);
+        using(var a=gpu.Snapshot())
+        {
+            gpu.Draw(sky,motion,1.75,0);
+            using(var b=gpu.Snapshot())
+            {
+                int rises=0,falls=0;
+                for(int y=0;y<270;y++)
+                for(int x=0;x<size.Width;x++)
+                {
+                    int row=(int)((y+.5)*(732.0/1152)/.53);
+                    if(((pixels[row*size.Width+x]>>8)&255)<52) continue;
+                    int delta=b.GetPixel(x,y).G-a.GetPixel(x,y).G;
+                    if(delta>3) rises++;
+                    if(delta< -3) falls++;
+                }
+                Console.WriteLine("Twinkling pixels: {0} brighter, {1} dimmer",rises,falls);
+                Check(rises>10 && falls>10,"independent twinkle");
+            }
+        }
+    }
+
+    static void TestStorm()
+    {
+        var weather = new WeatherReading { weather_code=95 };
+        var rain = new WeatherReading { weather_code=63 };
+        var first = Storm.At(weather,6);
+        Check(first.Flash == 1 && Storm.At(weather,6.45).Flash > .2 && Storm.At(weather,6.45).Shape==first.Shape, "stroke and return");
+        Check(Storm.At(null,6).Flash==0 && Storm.At(rain,6).Flash==0, "no lightning outside storms");
+        int events=0, previous=0, last=-100, minGap=9999, maxGap=0;
+        double minGust=1, maxGust=0;
+        for(int i=0;i<36000;i++)
+        {
+            var s=Storm.At(weather,i*.1);
+            Check(s.Flash>=0 && s.Flash<=1 && s.X>=.2 && s.X<=.8, "bounded flash");
+            minGust=Math.Min(minGust,s.Gust);
+            maxGust=Math.Max(maxGust,s.Gust);
+            if(s.Flash<.36 || previous==s.Shape) continue;
+            if(events!=0) { minGap=Math.Min(minGap,i-last); maxGap=Math.Max(maxGap,i-last); }
+            last=i; previous=s.Shape; events++;
+        }
+        Console.WriteLine("Storm simulation: {0} distinct strikes/hour, gaps {1:F1}-{2:F1}s",events,minGap*.1,maxGap*.1);
+        Check(events>=105 && minGap>=22 && minGap<50 && maxGap>350 && maxGap<560, "clusters and irregular timing");
+        Check(minGust<.12 && maxGust>.88, "variable wind");
+        const string noon="2026-07-12T15:20:00+08:00", night="2026-07-12T22:20:00+08:00";
+        Render("storm-calm",noon,95,100,Motion.Visitor.None,5.75);
+        Render("shower",noon,63,95,Motion.Visitor.None,5.75);
+        Render("thunder",noon,95,100,Motion.Visitor.None,6);
+        Render("storm-night",night,95,100,Motion.Visitor.None,5.75);
+        Render("strike-night",night,95,100,Motion.Visitor.None,6);
+        if (gpu == null) return;
+        using(var calm=new Bitmap("dist/storm-calm.png"))
+        using(var wet=new Bitmap("dist/shower.png"))
+        using(var strike=new Bitmap("dist/thunder.png"))
+        {
+            Check(Luma(calm,0,0,1600,210) < Luma(wet,0,0,1600,210)*.77, "low dark storm clouds");
+            Check(Luma(strike,250,292,1350,410) > Luma(calm,250,292,1350,410)+6, "lit mountain slopes");
+            Check(Luma(strike,400,603,1200,704) > Luma(calm,400,603,1200,704)+4, "reflected flash");
+            Check(Luma(strike,0,809,1600,900) > Luma(calm,0,809,1600,900)+4, "shore response");
+        }
+    }
+
+    static double Luma(Bitmap image,int left,int top,int right,int bottom)
+    {
+        double sum=0; int count=0;
+        for(int y=top;y<bottom;y+=5)
+        for(int x=left;x<right;x+=5)
+        {
+            var c=image.GetPixel(x,y);
+            sum+=.21*c.R+.72*c.G+.07*c.B; count++;
+        }
+        return sum/count;
+    }
+
+    static void StormReel()
+    {
+        Directory.CreateDirectory("dist/storm-frames");
+        var weather = new SceneOptions { Weather=WeatherChoice.Thunder }.Conditions(null);
+        var sky = new Sky(DateTimeOffset.Parse("2026-07-12T15:20:00+08:00"),city,weather);
+        var motion=new Motion(7);
+        using(var form=new Form())
+        using(var player=new GpuScene(form.Handle,new Size(800,450),true))
+        for(int i=0;i<120;i++)
+        {
+            double t=3.0+i/20.0;
+            player.Draw(sky,motion,t,t*sky.Wind);
+            using(var bmp=player.Snapshot()) bmp.Save("dist/storm-frames/"+i.ToString("D3")+".png",ImageFormat.Png);
+        }
+    }
+
+    static void Reel()
+    {
+        Directory.CreateDirectory("dist/frames");
+        string[] dates = {"2026-09-21T17:49:00+08:00","2026-06-21T09:30:00+08:00","2026-12-24T21:00:00+08:00"};
+        var kinds = new[]{Motion.Visitor.Flock,Motion.Visitor.Ducks,Motion.Visitor.Fireflies};
+        using(var canvas = new Form())
+        using(var player = new GpuScene(canvas.Handle,new Size(768,432),true))
+        for(int clip=0;clip<3;clip++)
+        {
+            var atmosphere = new WeatherReading { weather_code=clip==1?63:0, cloud_cover=clip==1?97:8,wind_speed_10m=17 };
+            var sky = new Sky(DateTimeOffset.Parse(dates[clip]),city,atmosphere);
+            var motion = new Motion(7);
+            motion.Begin(kinds[clip],0);
+            for(int frame=0;frame<48;frame++)
+            {
+                double t = (clip==0?6:17)+frame/16.0;
+                player.Draw(sky,motion,t,t*sky.Wind);
+                using(var bitmap=player.Snapshot())
+                    bitmap.Save("dist/frames/"+(clip*48+frame).ToString("D3")+".png",ImageFormat.Png);
+            }
+        }
+    }
+
+    internal static int Run(string[] args)
+    {
+        Storm.SessionSeed=1234;
+        if (args.Contains("--storm-reel")) { StormReel(); return 0; }
+        if (args.Contains("--reel")) { Reel(); return 0; }
+        // Creating the guide form installs a WinForms context. The console suite has no message pump.
+        System.Windows.Forms.WindowsFormsSynchronizationContext.AutoInstall=false;
+        FishingTests.Run();
+        System.Threading.SynchronizationContext.SetSynchronizationContext(null);
+        if (args.Contains("--gpu"))
+        {
+            using(var canvas = new Form())
+            using(gpu = new GpuScene(canvas.Handle, new Size(1600,900), true))
+            {
+                // No WinForms message loop in the offline test executable.
+                System.Threading.SynchronizationContext.SetSynchronizationContext(null);
+                Console.WriteLine("OpenGL: "+gpu.Device);
+                FishingTests.Render(gpu);
+                Render("spring","2026-04-13T06:52:00+08:00",1,28,Motion.Visitor.Flock);
+                Render("fall","2026-10-24T14:45:00+08:00",1,31,Motion.Visitor.Ducks);
+                Render("fog","2026-04-12T08:50:00+08:00",45,90,Motion.Visitor.None);
+                return Suite(args);
+            }
+        }
+        return Suite(args);
+    }
+
+    private static void SeasonPreview(DateTimeOffset now)
+    {
+        using (var grid = new Bitmap(1280,720))
+        using (var g = Graphics.FromImage(grid))
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                var option = new SceneOptions { Minute = 840, Weather = WeatherChoice.Clear, Season = (SeasonChoice)(i+1) };
+                var sky = new Sky(option.Instant(now), city, option.Conditions(null), option.Season);
+                var rect = new Rectangle(i%2*640, i/2*360, 640, 360);
+                if (gpu != null)
+                {
+                    gpu.Draw(sky, new Motion(17), 5, 5*sky.Wind);
+                    using (var frame = gpu.Snapshot()) g.DrawImage(frame, rect);
+                }
+                else
+                {
+                    var state = g.Save();
+                    g.SetClip(rect);
+                    g.TranslateTransform(rect.X, rect.Y);
+                    Landscape.Draw(g,rect.Size,sky);
+                    g.Restore(state);
+                }
+            }
+            grid.Save(gpu == null ? "dist/options-gdi.jpg" : "dist/options-gpu.jpg", ImageFormat.Jpeg);
+        }
+    }
+
+    private static void CheckOptions()
+    {
+        var now = DateTimeOffset.Parse("2026-12-15T01:11:00+08:00");
+        SeasonPreview(now);
+        var current = new WeatherReading { weather_code = 63, cloud_cover = 91 };
+        var options = new SceneOptions();
+        Check(options.Automatic && options.Instant(now) == now && options.Conditions(current) == current, "sync defaults");
+        options.Minute = 0;
+        Check(options.Instant(now) == DateTimeOffset.Parse("2026-12-14T16:00:00Z"), "city midnight");
+        options.Minute = 1439;
+        Check(options.Instant(now.AddHours(6)) == DateTimeOffset.Parse("2026-12-15T15:59:00Z"), "fixed late time");
+        options.Minute = 720;
+        options.Season = SeasonChoice.Winter;
+        options.Weather = WeatherChoice.Clear;
+        var winter = new Sky(options.Instant(now), city, options.Conditions(current), options.Season);
+        Check(winter.SunStrength > 0 && !Motion.Falling(winter) && winter.Frost == 1 && winter.Snow > 0, "sunny winter");
+        foreach (SeasonChoice season in Enum.GetValues(typeof(SeasonChoice)))
+        {
+            var sky = new Sky(options.Instant(now), city, options.Conditions(null), season);
+            Check(sky.Sun.Altitude == winter.Sun.Altitude && sky.Moon.Azimuth == winter.Moon.Azimuth, "season independent of sky");
+            if (season == SeasonChoice.Spring) Check(sky.Spring == 1 && sky.Frost == 0, "forced spring");
+            if (season == SeasonChoice.Summer) Check(sky.Spring + sky.Frost + sky.Autumn + sky.Snow == 0, "forced summer");
+            if (season == SeasonChoice.Autumn) Check(sky.Autumn == 1 && sky.Frost == 0, "forced autumn");
+        }
+        int[] codes = {63, 0, 2, 3, 45, 63, 95, 73};
+        foreach (WeatherChoice w in Enum.GetValues(typeof(WeatherChoice)))
+        {
+            options.Weather = w;
+            var sky = new Sky(options.Instant(now), city, options.Conditions(current), SeasonChoice.Summer);
+            Check(sky.Weather.weather_code == codes[(int)w], "weather preset " + w);
+            Check(Motion.Falling(sky) == (w == WeatherChoice.Auto || w >= WeatherChoice.Rain), "precipitation " + w);
+            if (w == WeatherChoice.Snow) Check(sky.Snow == 1 && sky.Frost == 0, "summer snowfall");
+        }
+        Check(current.weather_code == 63 && current.cloud_cover == 91, "original data unmodified");
+        string file = Path.Combine(Path.GetTempPath(), "LakeView-" + Guid.NewGuid() + ".json");
+        try
+        {
+            options.Save(file);
+            var loaded = SceneOptions.Load(file);
+            Check(loaded.Minute == 720 && loaded.Weather == WeatherChoice.Snow && loaded.Season == SeasonChoice.Winter, "reload settings");
+            new SceneOptions().Save(file);
+            Check(SceneOptions.Load(file).Automatic, "saved reset");
+            File.WriteAllText(file, "{\"Minute\":1440}");
+            Check(SceneOptions.Load(file).Automatic, "invalid minute");
+            File.WriteAllText(file, "broken");
+            Check(SceneOptions.Load(file).Automatic, "corrupt file");
+        }
+        finally { if (File.Exists(file)) File.Delete(file); }
+        Console.WriteLine("PASS: time, season, weather, reset and persistence");
+    }
+
+    static int Suite(string[] args)
+    {
+        CheckOptions();
+        TestStorm();
+        if (WeatherTests.Main(new string[0]) != 0) return 1;
+        Sky day = Render("day", "2026-06-21T09:30:00+08:00", 0, 9, Motion.Visitor.Flock);
+        Sky evening = Render("evening", "2026-12-15T16:35:00+08:00", 1, 16, Motion.Visitor.Ducks);
+        Sky sunset = Render("sunset", "2026-09-21T18:03:00+08:00", 0, 6, Motion.Visitor.Flock);
+        Render("stars-july","2026-07-14T23:00:00+08:00",0,4,Motion.Visitor.None);
+        Render("stars-winter","2026-12-09T22:00:00+08:00",0,4,Motion.Visitor.None);
+        Sky night = Render("night", "2026-12-24T21:00:00+08:00", 0, 4, Motion.Visitor.Fireflies);
+        CheckCatalog(day,night);
+        Sky snow = Render("snow", "2026-12-15T12:00:00+08:00", 73, 93, Motion.Visitor.Ducks);
+        Sky rain = Render("rain", "2026-06-21T09:30:00+08:00", 63, 98, Motion.Visitor.Ducks);
+        Check(snow.Snow==1 && rain.Snow==0, "snow coverage");
+        var cold = new Sky(DateTimeOffset.Parse("2026-12-21T04:00:00Z"),city,new WeatherReading{ temperature_2m=-5,wind_speed_10m=32 });
+        var south = new Sky(DateTimeOffset.Parse("2026-12-21T04:00:00Z"),new WeatherCity{ latitude=-30,longitude=113 },null);
+        Check(cold.Frost>0.7 && south.Frost<0.05 && cold.Wind>day.Wind, "season, hemisphere, wind");
+        if (gpu!=null) { Animated(day); CheckFishing(day); CheckWindows(night); }
+        Check(day.Sun.X < 500 && day.SunStrength > 0.9 && day.MoonStrength == 0, "morning");
+        Check(evening.Sun.X > 500 && evening.MoonStrength > 0, "daytime moon");
+        Check(sunset.SunStrength > 0 && sunset.Sun.Altitude < 10, "sunset");
+        Check(night.SunStrength == 0 && night.MoonStrength > 0.95 && night.Fraction > 0.95, "full moon");
+        Check(snow.SunStrength == 0 && snow.MoonStrength == 0 && snow.Weather.Snow && !snow.Weather.Rain, "snow");
+        Check(rain.Weather.Rain && rain.SunStrength == 0, "rain");
+        var other = new Sky(DateTimeOffset.Parse("2026-06-21T01:30:00Z"), city, null);
+        Check(Math.Abs(other.Sun.Altitude-day.Sun.Altitude)<0.0001, "same instant across time zones");
+        var motion = new Motion(99);
+        motion.Update(7, night);
+        Check(motion.Current == Motion.Visitor.Fireflies, "night animals");
+        motion.Update(60, night);
+        Check(motion.Current == Motion.Visitor.None, "animals leave");
+        motion.Update(130, new Sky(DateTimeOffset.Parse("2026-12-24T21:00:00+08:00"), city, rain.Weather));
+        Check(motion.Current == Motion.Visitor.Ducks, "rain animals");
+        motion.Enabled = false;
+        motion.Update(132, day);
+        Check(motion.Current == Motion.Visitor.None, "animals disabled");
+        var fog = new Sky(DateTimeOffset.Parse("2026-12-15T16:35:00+08:00"), city, new WeatherReading { weather_code = 45 });
+        Check(fog.SunStrength == 0 && fog.MoonStrength == 0, "fog hides both bodies");
+        var elsewhere = new Sky(DateTimeOffset.Parse("2026-06-21T01:30:00Z"),
+            new WeatherCity { latitude = 38.9, longitude = -77.0 }, null);
+        Check(elsewhere.SunStrength == 0, "different longitude, same instant");
+        var later = new Sky(DateTimeOffset.Parse("2026-06-21T01:31:00Z"), city, null);
+        Check(later.Sun.X > day.Sun.X && later.Sun.Y < day.Sun.Y && later.Moon.X != day.Moon.X, "moving sky");
+        var kinds = new System.Collections.Generic.HashSet<Motion.Visitor>();
+        for (int i = 0; i < 50; ++i)
+        {
+            var visit = new Motion(i);
+            visit.Update(7, i % 2 == 0 ? day : night);
+            kinds.Add(visit.Current);
+        }
+        Check(kinds.Count == 3 && !kinds.Contains(Motion.Visitor.None), "random encounters");
+        if (args.Contains("--live"))
+        {
+            using (var service = new DesktopWeather(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LakeView"), true))
+            {
+                service.RefreshIfDue().GetAwaiter().GetResult();
+                var forecast = service.At(DateTimeOffset.UtcNow);
+                Check(forecast != null, "live weather");
+                Check(!service.EstimatedZone, "city timezone");
+                Console.WriteLine("City offset: " + service.CityTime(DateTimeOffset.UtcNow).Offset);
+                Check(forecast.current.wind_speed_10m.HasValue && forecast.current.temperature_2m.HasValue, "live wind and temperature");
+                Console.WriteLine("Live: " + service.City + " " + forecast.current.Description + " " + forecast.current.cloud_cover + "%");
+            }
+        }
+        Console.WriteLine("PASS: astronomy, weather visibility, animal timing and all scene renders");
+        return 0;
+    }
+}

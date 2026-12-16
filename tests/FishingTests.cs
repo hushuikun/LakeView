@@ -1,0 +1,164 @@
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Linq;
+using System.IO;
+using System.Windows.Forms;
+
+internal static class FishingTests
+{
+    static void Assert(bool ok,string label)
+    {
+        if(!ok)throw new Exception("Fishing: "+label);
+    }
+    static FishingWater Water(double lat,double lon,int hour,int month,int code)
+    {
+        return FishingWater.At(new WeatherCity{name="长沙市",latitude=lat,longitude=lon},
+            new DateTimeOffset(2026,month,19,hour,15,0,TimeSpan.FromHours(8)),SeasonChoice.Auto,new WeatherReading{weather_code=code});
+    }
+    static void Shot(FishingGame game,int page,string name,long now)
+    {
+        using(var f=new FishDialog(game,delegate{game.Lift(now);}))
+        using(var b=new Bitmap(864,618))
+        using(var g=Graphics.FromImage(b))
+        {
+            f.ShowPage(page);
+            f.PaintFrame(g,b.Size,now);
+            b.Save("dist/fish-"+name+".png",ImageFormat.Png);
+        }
+    }
+    internal static void Run()
+    {
+        Assert(Fish.All.Length==33 && Fish.All.Select((f,i)=>f.Id==i && f.Min>0 && f.Max>f.Min).All(x=>x),"species data");
+        var water=Water(28,113,7,4,0);
+        var random=new Random(128);
+        double total=0,min=600,max=0;
+        foreach(int h in new[]{6,12,18,22})
+        foreach(int weather in new[]{0,2,3,45,63,95,73})
+        foreach(int tools in new[]{0,7})
+        {
+            var w=Water(28,113,h,4,weather);
+            double sum=0;
+            for(int i=0;i<5000;i++)
+            {
+                double wait=w.Wait(random,tools)/60000.0;
+                min=Math.Min(min,wait); max=Math.Max(max,wait);
+                Assert(wait>=10 && wait<=600,"waiting bounds");sum+=wait;
+            }
+            Assert(sum/5000>=60 && sum/5000<=120,"mean per condition");
+            total+=sum;
+        }
+        Console.WriteLine("280000 waits (minutes) avg={0:F2} min={1:F2} max={2:F2}",total/280000,min,max);
+        var carp=Fish.All[1];var grass=Fish.All[2];
+        double baseWeight=water.Weight(grass,0,0);
+        Assert(water.Weight(carp,1,0)>water.Weight(carp,0,0),"preferred food");
+        Assert(Water(28,113,7,7,0).Weight(grass,0,0)>baseWeight,"season");
+        Assert(Water(28,113,22,4,0).Weight(grass,0,0)<baseWeight,"hour");
+        Assert(Water(28,113,7,4,63).Weight(grass,0,0)<baseWeight,"weather");
+        Assert(Water(28,114,7,4,0).Weight(grass,0,0)!=baseWeight,"site");
+        Assert(Water(-41,114,7,4,0).Season==3 && Water(47,114,7,4,0).Weight(Fish.All[17],1,0)==0,"south / polar habitat");
+        var found=new bool[Fish.All.Length];
+        for(int n=0;n<12000;n++)found[water.Pick(random,n%6,7).Id]=true;
+        Assert(found.All(b=>b),"all species attainable");
+        long now=FishingGame.Now;
+        string file=Path.GetFullPath("dist/diagnostics/"+Guid.NewGuid().ToString("N")+".json");
+        try
+        {
+            var game=new FishingGame(file,random,water,now);
+            Shot(game,0,"home",now+180000);Shot(game,1,"locked",now);
+            Shot(game,3,"shop",now);
+            using(var f=new FishDialog(game,delegate{}))
+            {
+                Assert(f.VisibleSpecies().Length==30,"no secret silhouettes");
+                int gold=game.Data.Coins;
+                Assert(!game.Buy(2,true,now) && game.Data.Coins==gold,"no overdraft");
+                Assert(game.Buy(3,false,now) && game.Equip(3,now) && game.Data.Stock[3]==5,"buy bait");
+                var due=game.Data.Due;
+                game.Toggle(now+2000); game.Advance(due+120000);
+                Assert(!game.Enabled && game.Data.Hook==null,"mode off");
+                game.Toggle(now+122000);
+                Assert(game.Enabled && game.Data.Due==due+120000,"resume");
+                due=game.Data.Due; int events=0;
+                game.Bite+=delegate {events++;};
+                Assert(!game.Lift(due-1),"too early");
+                game.Advance(due);game.Advance(due+100);
+                Assert(events==1 && game.Data.Stock[3]==4 && game.Remaining(due)==60,"single bite and one bait");
+                Shot(game,0,"bite",due+9000);
+                Assert(game.Lift(due+59999) && !game.Lift(due+59999),"before cutoff once");
+                var item=game.Data.Last;
+                Assert(game.Data.Count[item.Id]==1 && game.Data.Bag.Count==1,"landing");
+                int coins=game.Data.Coins;
+                Assert(game.Sell(item) && !game.Sell(item) && game.Data.Coins==coins+item.Value && game.Data.Best[item.Id]>0,"sale and permanent record");
+                game.Notifications();
+                due=game.Data.Due;
+                game.Advance(due);
+                Assert(events==1,"alerts off");
+                game.Toggle(due+1000);game.Toggle(due+59000);
+                Assert(game.Remaining(due+59000)==1 && !game.Lift(due+60000) && game.Data.Escaped==1 && game.Data.Bait==0,"escape at cutoff");
+                due=game.Data.Due;game.Advance(due+86400000);
+                Assert(game.Data.Escaped==2 && game.Data.Due>due+86400000,"resume after long absence");
+                due=game.Data.Due;game.Advance(due);
+                game.Data.Hook=new Landing{Id=30,Grams=1900,At=due,Place="测试"};
+                Assert(f.VisibleSpecies().Length==30 && game.Lift(due+1) && f.VisibleSpecies().SequenceEqual(Enumerable.Range(0,31)),"discover only landed secret");
+                game.Data.Coins=1000;
+                Assert(game.Buy(1,true,due+1) && !game.Buy(1,true,due+1),"permanent gear only once");
+                game.Toggle(due+2);
+                var copy=new FishingGame(file,random,water,due+20);
+                Assert(!copy.Enabled && copy.Data.Tools==2 && copy.Data.Bag.Count==1 && copy.Data.Count[30]==1 && !copy.Data.Notify,"saved progress");
+            }
+        }
+        finally
+        {
+            foreach(string suffix in new[]{"",".bak",".next"}) if(File.Exists(file+suffix))File.Delete(file+suffix);
+        }
+        var demo=new FishingGame(null,random,water,now);
+        foreach(int i in new[]{0,2,4,6,9,10,11,1})
+        {
+            long due=demo.Data.Due;
+            demo.Data.Hook=new Landing{Id=i,Grams=(Fish.All[i].Min+Fish.All[i].Max)/3,Place=water.Label+"  ·  面团",At=now-i*4200000};
+            demo.Lift(due+1);
+        }
+        Shot(demo,1,"guide",now); Shot(demo,2,"bag",now);
+        Console.WriteLine("PASS: fishing mode, ecology, timing, bite, escape, discovery, wallet, storage and UI");
+    }
+
+    internal static void Render(GpuScene gpu)
+    {
+        var sky=new Sky(DateTimeOffset.Parse("2026-06-21T09:30:00+08:00"),new WeatherCity{latitude=28.2,longitude=112.97},new WeatherReading{weather_code=0,cloud_cover=8});
+        var movement=new Motion(37);
+        movement.Enabled=false;movement.Fishing=false;
+        gpu.Draw(sky,movement,7,7);
+        using(var frame=gpu.Snapshot())
+        {
+            frame.Save("dist/fish-off.png",ImageFormat.Png);
+            using(var small=new Bitmap(frame,800,450))small.Save("dist/fish-off-small.png",ImageFormat.Png);
+            movement.Fishing=true;
+            gpu.Draw(sky,movement,7,7);
+            using(var on=gpu.Snapshot())
+            {
+                int changed=0;
+                for(int y=530;y<900;y+=3)
+                for(int x=900;x<1600;x+=3)if(frame.GetPixel(x,y)!=on.GetPixel(x,y))changed++;
+                Assert(changed>1000,"bare bank differs");
+                gpu.Draw(sky,new Motion(37){Fishing=false},7,7);
+                using(var off=gpu.Snapshot())Assert(off.GetPixel(1557,797)==frame.GetPixel(1557,797),"mode restore");
+            }
+        }
+        Directory.CreateDirectory("dist/bite-frames");
+        double deep=0,high=0;
+        movement.BiteSeed=19;movement.Pull=1.16;
+        for(int i=0;i<120;i++)
+        {
+            double t=7+i/20.0;
+            movement.BiteAge=i/20.0-.6;
+            var p=movement.FloatPose(sky,t);
+            deep=Math.Max(deep,p.Depth);high=Math.Min(high,p.Depth);
+            gpu.Draw(sky,movement,t,7);
+            using(var frame=gpu.Snapshot())
+            using(var cut=frame.Clone(new Rectangle(800,493,370,161),PixelFormat.Format32bppArgb))
+                cut.Save("dist/bite-frames/"+i.ToString("D3")+".png",ImageFormat.Png);
+        }
+        Assert(deep>13 && high<-.3,"dip and rebound");
+        Console.WriteLine("PASS: fishing toggles and float physics "+high+" .. "+deep);
+    }
+}

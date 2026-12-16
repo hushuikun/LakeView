@@ -1,0 +1,171 @@
+"""Original field-guide plates. Rebuild once with Pillow and NumPy."""
+from PIL import Image,ImageDraw,ImageColor,ImageFilter
+import random,math,numpy as np
+from pathlib import Path
+root = Path(__file__).resolve().parents[1]
+D = root / "assets"
+if not (root / "dist/day.png").exists():
+    raise SystemExit("Generate dist/day.png first with .\\build.ps1 -Test -Gpu")
+records=[r.split('|') for r in (D/'fish.txt').read_text(encoding='utf-8-sig').splitlines()]
+palette="""3d5353 b9bf9c a17842
+4d452d d7aa47 c05831
+2c5448 96ae72 526549
+162d3c 5b7480 364952
+416076 bfdada 67869c
+263b46 91a5a4 334d57
+273f4d c5b682 af6134
+164659 b2d6e1 b3b79f
+2c5060 c2d7d1 526a6c
+3b515c 94bcc6 d04b2d
+1a5065 d28e7f ea6540
+1a4c64 73c4b6 d65d46
+3d3924 d3a332 937024
+262c32 75796c 465051
+253533 707749 424939
+3d4833 d1af57 92823b
+24423b 9eb265 596441
+2f473e 86a791 b95c45
+982e1c f98935 e2572d
+353a3c b8ab76 a87e40
+3a5f61 c0cac1 71846c
+423b2c a39054 a27b47
+4c3825 b68d44 886235
+152c34 56675c 314644
+324e50 9eb1ac 776657
+4a3b25 ba9753 99552e
+2d4635 778653 9a7031
+244238 99a752 d04826
+373b22 888141 52402e
+674221 b7924b b26432
+455973 dee8f2 d58a48
+154659 4ed4be c6933d
+902d31 f3ae3a a52624""".splitlines()
+S=3
+W,H=320,156
+def col(h):return ImageColor.getrgb('#'+h)
+def mix(a,b,k):return tuple(round(v*(1-k)+w*k) for v,w in zip(a,b))
+def path(p):return [(round(x*S),round(y*S)) for x,y in p]
+def ln(p,c,w=1):draw.line(path(p),fill=c,width=max(1,round(w*S)),joint='curve')
+def poly(p,c):draw.polygon(path(p),fill=c)
+def dot(x,y,r,c,b=None):
+    b=r if b is None else b
+    draw.ellipse(path([(x-r,y-b),(x+r,y+b)]),fill=c)
+def curve(a,b,c,n=22):
+    return [tuple((1-i/n)**2*x+2*(1-i/n)*(i/n)*y+(i/n)**2*z for x,y,z in zip(a,b,c)) for i in range(n+1)]
+def fin(p):
+    poly(p,fincol)
+    ln(p+[p[0]],dark,1.2)
+    for i in range(1,len(p)-1):
+        for u in np.linspace(0,1,5,endpoint=False):
+            a,b=p[i:i+2]
+            end=(a[0]+u*(b[0]-a[0]),a[1]+u*(b[1]-a[1]))
+            ln([p[0],end],mix(fincol,light,.36) if u>0 else dark,.7)
+def plate(i,shape):
+    global draw,fincol,dark,light
+    rng=random.Random(i+302)
+    dark,body,fincol=map(col,palette[i].split())
+    light=mix(body,(255,249,224),.79)
+    image=Image.new('RGBA',(W*S,H*S))
+    draw=ImageDraw.Draw(image)
+    deep=[46,37,30,22,31,21,38,15,11,27][shape]*(.91+.045*(i%5))
+    snout=[23,19,17,12,13,7,17,13,9,16][shape]
+    base=253 if shape!=8 else 290
+    def axis(t):
+        return 80+(math.sin(t*7.7-1.1)*22+math.sin(t*12)*6 if shape==8 else
+            (math.sin(t*6-1)*8 if shape==7 else (-6 if i in [8,14,15,26] else 6)*(1-t)**4+3*math.sin(t*4)))
+    def x(t):return snout+t*(base-snout)
+    def radius(t):
+        return deep*(.19+.81*math.sin(t*math.pi)**.56)*(1.28-.59*t) if shape!=8 else deep*(1.27-t**3)
+    def side(t,k):return (x(t),axis(t)+radius(t)*k)
+    ts=np.linspace(0,1,120)
+    upper=[side(t,-1.08) for t in ts]
+    lower=[side(t,.9) for t in ts]
+    tail=axis(1)
+    if shape==8:
+        p=[side(t,-1.38) for t in ts[36:]]+lower[::-1]
+        poly(p,fincol)
+    elif shape in [5,7] or i==13:
+        p=curve((242,tail-7),(312,tail-37),(303,tail))+curve((303,tail),(311,tail+35),(242,tail+6))
+        poly(p,fincol);ln(p,dark)
+        for d in range(-14,15,3):ln([(245,tail),(300-abs(d)*.38,tail+d)],mix(light,fincol,.34),.86)
+    else:
+        fork=275 if shape not in [6,9] else 297
+        h=deep*.5+14
+        fin([(240,tail),(268,tail-h*.64),(307,tail-h),(fork,tail),(305,tail+h),(272,tail+h*.71)])
+    if shape in [6] or i==31:
+        p=[side(.25,-.76)]
+        for k in range(14):
+            t=.26+k*.037
+            p.extend([side(t,-(1.12+(15+8*math.sin(k*.38))/radius(t))),side(t+.017,-1.37)])
+        fin(p+[side(.82,-.8)])
+    elif shape not in [7,8]:
+        t=.64 if i==26 else .33 if shape in [1,4,5] else .43
+        end=.90 if shape==5 else .68 if shape in [1,4] else t+.21
+        p=[side(t,-.86),(x(t)+8,side(t,-1)[1]-16-i%8),(x(t)+26,side(t,-1)[1]-12),side(end,-1.31),side(end+.035,-.75)]
+        fin(p)
+        if shape==9:fin([side(.78,-.84),side(.83,-1.75),side(.86,-.74)])
+    if shape!=8:
+        fin([side(.61,.72),side(.74,1.71),side(.86,1.11),side(.81,.44)])
+        fin([side(.39,.68),side(.5,1.47),side(.48,.63)])
+    # Shape the colour wash to the local curvature of each body section.
+    mask=Image.new('L',image.size)
+    ImageDraw.Draw(mask).polygon(path(upper+lower[::-1]),fill=255)
+    yy,xx=np.mgrid[:H*S,:W*S]/S
+    u=(xx-snout)/(base-snout)
+    level=(yy-np.interp(u,ts,[axis(t) for t in ts]))/np.interp(u,ts,[radius(t) for t in ts])
+    arr=np.stack([np.interp(level,[-1.08,-.75,-.03,.58,.9],[a,.72*a+.28*b,b,c,.88*c]) for a,b,c in zip(dark,body,light)],axis=2)
+    arr+=np.random.default_rng(i).normal(0,4,level.shape)[:,:,None]
+    skin=Image.fromarray(arr.clip(0,255).astype('uint8'))
+    draw=ImageDraw.Draw(skin,'RGBA')
+    if shape not in [4,7,8]:
+        for j in range(9):
+            for k in range(6,31):
+                t=(k+.5*(j%2))/31
+                if t>=1:continue
+                a,b=side(t,-.81+.19*j)
+                ln([(a-3,b-2),(a,b),(a-3,b+2)],(*light,89),.68)
+                ln([(a-2,b-2),(a+1,b),(a-2,b+2)],(*dark,78),.62)
+    if i in [9,10,15,17,27,31]:
+        for j in range(7):
+            t=.23+j*.095
+            c=dark if i!=10 else col("136b8c")
+            poly([side(t,-1.2),side(t+.066,-1.2),side(t+.023,.6 if j%2 else .25)],(*c,180))
+    if i in [7,9,11,16,19,24,32]:
+        c=col("e14b6e") if i in [9,24,32] else dark
+        ln([side(t,.06) for t in ts[18:]],(*c,150),deep*.31)
+    if i in [5,12,13,14,15,21,22,24,25,26,29,30,31,32]:
+        for k in range(8 if i==30 else 80 if shape==9 else 34):
+            t=rng.uniform(.14,.98)
+            a,b=side(t,rng.uniform(-.93,.32))
+            r=rng.uniform(1,2.65) if shape==9 else rng.uniform(1.5,7)
+            c=light if i in [26,29,31,32] else col('d65825') if i==30 or i==25 and k%3==0 else dark
+            if i==25:dot(a,b,r+1.1,light)
+            if i==30:r*=2.9
+            dot(a,b,r,(*c,194),r*rng.uniform(.54,1.15))
+    image.paste(skin,mask=mask)
+    draw=ImageDraw.Draw(image)
+    ln(upper,dark,1.4);ln(lower,mix(dark,body,.56),.95)
+    if shape!=8:
+        g=.24 if shape!=6 else .285
+        ln(curve(side(g,-.72),side(g+.06,.38),side(g-.066,.79)),dark,1.5)
+        ln(curve(side(g-.013,-.58),side(g+.044,.36),side(g-.076,.75)),light,1)
+        fin([side(g,.21),side(g+.173,.46),side(g+.127,.79),side(g+.048,.65)])
+    a,b=side(.109 if i!=26 else .17,-.26)
+    r=4.1+deep*.062
+    for dr,c in [(1.3,dark),(0,(236,180,79)),(-1.6,(17,30,37))]:dot(a,b,r+dr,c)
+    dot(a-1.2,b-1.3,1.12,(255,255,239))
+    ln([side(0,-.045),side(.032,.14),side(.105 if shape in [5,6] else .064,.09)],dark,1.5)
+    if shape in [4,7] or i in [1,29,30]:
+        for j in range(3 if shape==4 else 2):
+            a,b=side(.035,.17)
+            ln(curve((a,b),(a-17,b+17),(a+18+j*15,b+24+j*4)),dark,1.15)
+    return image.resize((480,234),Image.Resampling.LANCZOS)
+sheet=Image.new('RGBA',(480*3,234*11))
+for i,row in enumerate(records):
+    assert i==int(row[10])
+    sheet.paste(plate(i,int(row[-1])),(480*(i%3),234*(i//3)))
+sheet.save(D/'fish.png')
+sheet.resize((540,965)).save(root/'dist/plates.png')
+# A banner from the actual LakeView landscape.
+sky=Image.open(root/'dist/day.png').convert('RGB').crop((0,241,1600,619))
+sky.resize((1552,366),Image.Resampling.LANCZOS).save(D/'fishing-banner.jpg',quality=94)

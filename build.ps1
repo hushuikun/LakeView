@@ -1,0 +1,75 @@
+[CmdletBinding(DefaultParameterSetName='App')]
+param(
+    [Parameter(ParameterSetName='App')][switch]$Stage,
+    [Parameter(ParameterSetName='App')][switch]$Package,
+    [Parameter(ParameterSetName='Checks',Mandatory=$true)][switch]$Test,
+    [Parameter(ParameterSetName='Checks')][switch]$Live,
+    [Parameter(ParameterSetName='Checks')][switch]$Gpu,
+    [switch]$Bake
+)
+$ErrorActionPreference = 'Stop'
+$framework = "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319"
+$compiler = "$framework\csc.exe"
+if (!(Test-Path $compiler) -or !(Test-Path "$framework\netstandard.dll")) {
+    throw 'Install .NET Framework 4.8 on Windows x64.'
+}
+
+Push-Location $PSScriptRoot
+try {
+    [void][IO.Directory]::CreateDirectory("$PSScriptRoot\dist")
+    $maps = 'noise.png','terrain.png','woods.png'
+    $generator = Get-Item 'tools\Bake.cs'
+    $stale = $maps | Where-Object {
+        !(Test-Path "dist\$_") -or (Get-Item "dist\$_").LastWriteTimeUtc -lt $generator.LastWriteTimeUtc
+    }
+    if ($Bake -or $stale) {
+        & $compiler /nologo /optimize+ /codepage:65001 /out:dist\Bake.exe tools\Bake.cs
+        if ($LASTEXITCODE) { throw 'Map generator did not compile' }
+        & .\dist\Bake.exe
+        if ($LASTEXITCODE) { throw 'Map generation failed' }
+    }
+
+    $options = @(
+        '/nologo','/optimize+','/platform:x64','/codepage:65001',
+        '/r:System.Web.Extensions.dll','/r:System.Net.Http.dll',"/r:$framework\netstandard.dll",
+        '/r:vendor\astronomy.dll','/resource:vendor\LICENSE.txt,Astronomy.LICENSE.txt'
+    )
+    $resources = @(
+        'src\Rendering\Lake.frag','vendor\astronomy.dll','vendor\HYG.bin','vendor\HYG-NOTICE.txt',
+        'assets\shore.png','assets\bare.png','assets\fish.png','assets\fish.txt','assets\fishing-banner.jpg'
+    )
+    $resources += $maps | ForEach-Object { "dist\$_" }
+    foreach ($path in $resources) {
+        $options += "/resource:$path,$([IO.Path]::GetFileName($path))"
+    }
+    $sources = @(
+        'src\App\Bootstrap.cs','src\App\SceneOptions.cs','src\Weather\DesktopWeather.cs',
+        'src\Fishing\Fishing.cs','src\Fishing\FishDialog.cs',
+        'src\Rendering\StarField.cs','src\Rendering\Storm.cs','src\Rendering\GpuScene.cs',
+        'src\Rendering\Landscape.cs','src\Rendering\Sky.cs','src\Rendering\Motion.cs'
+    )
+    if ($Test) {
+        $sources += 'tests\Checks.cs','tests\WeatherTests.cs','tests\FishingTests.cs'
+        & $compiler @options /target:exe /out:dist\Checks.exe /main:Bootstrap /define:CHECKS @sources
+        if ($LASTEXITCODE) { throw 'Checks did not compile' }
+        $flags = @()
+        if ($Live) { $flags += '--live' }
+        if ($Gpu) { $flags += '--gpu' }
+        & .\dist\Checks.exe @flags
+        if ($LASTEXITCODE) { throw 'Checks failed' }
+    } else {
+        $sources += 'src\App\DesktopShell.cs','src\App\Wallpaper.cs','src\App\SceneDialog.cs','src\Weather\WeatherSettings.cs'
+        $out = if ($Stage) { 'dist\stage' } else { 'dist' }
+        [void][IO.Directory]::CreateDirectory("$PSScriptRoot\$out")
+        & $compiler @options /target:winexe "/out:$out\LakeView.exe" /win32icon:assets\LakeView.ico @sources
+        if ($LASTEXITCODE) { throw 'Build failed' }
+        Write-Output "Built $out\LakeView.exe"
+        if ($Package) {
+            $files = "$out\LakeView.exe",'docs\usage.md','vendor\LICENSE.txt','vendor\HYG-NOTICE.txt'
+            Compress-Archive -LiteralPath $files -DestinationPath "$out\LakeView-Windows.zip" -Force
+            Write-Output "Built $out\LakeView-Windows.zip"
+        }
+    }
+} finally {
+    Pop-Location
+}
