@@ -19,7 +19,7 @@ internal static class TrayTests
         Require(card!=null && card.TopMost && IsWindowVisible(card.Handle)
             && Screen.AllScreens.Any(screen=>screen.WorkingArea.Contains(card.Bounds)), "visible countdown");
         Require((GetWindowLong(card.Handle,-20)&0x08000000)!=0 && GetForegroundWindow()==before
-            && before!=card.Handle,"nonactivating backup");
+            && before!=card.Handle,"countdown preserves foreground window");
     }
 
     private static bool Inspect<T>(string action) where T : Form
@@ -198,17 +198,17 @@ internal static class TrayTests
             var first=current();
             CheckCard(first,before);
             Require(preview.IsDisposed && !first.Preview && !alerts.Testing && caught==0,"bite supersedes preview");
-            Console.WriteLine("Visible backup when Windows banner is missing: 1");
+            Require(!tray.Visible && first.Due==game.Data.Due,"countdown works independently of tray visibility");
             Snapshot(first,"countdown-"+System.Globalization.CultureInfo.CurrentUICulture.Name);
             alerts.Sync(now+120000);
             Require(current()==first && tray.Icon==mark && game.Remaining(now+120000)==480,"visible after 2 minutes");
             ready=false; alerts.Sync(now+121000);
-            Require(current()==null,"presentation");
+            Require(current()==null && tray.Icon==mark,"presentation hides only the card");
             ready=true; alerts.Sync(now+122000);
             Require(current()!=null,"return to desktop");
             current().Close();
             alerts.Sync(now+123000);
-            Require(current()==null && caught==0,"dismiss only");
+            Require(current()==null && caught==0 && tray.Icon==mark,"dismiss only");
             game.Notifications(); alerts.Sync(now+124000);
             Require(current()==null && tray.Icon==normal,"disabled");
             game.Notifications();alerts.Sync(now+125000);

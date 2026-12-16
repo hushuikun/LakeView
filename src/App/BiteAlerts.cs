@@ -126,7 +126,7 @@ internal sealed class BiteAlerts : IDisposable
     private readonly Icon normal, biting;
     private readonly Func<bool> mayShow;
     private BiteCard card;
-    private long shownDue, hiddenDue, testEnd;
+    private long hiddenDue, testEnd;
     private bool marked;
     internal bool Testing { get { return testEnd!=0; } }
 
@@ -145,13 +145,6 @@ internal sealed class BiteAlerts : IDisposable
         this.biting=biting;
         this.lift=lift;
         mayShow=ready ?? DesktopReady;
-        tray.BalloonTipClicked+=OnBalloon;
-    }
-
-    private void OnBalloon(object sender,EventArgs args)
-    {
-        if (Testing) { Clear(); return; }
-        Reel(shownDue);
     }
 
     private void Reel(long id)
@@ -186,12 +179,7 @@ internal sealed class BiteAlerts : IDisposable
     private void Clear()
     {
         CloseCard();
-        if (shownDue!=0 && tray.Visible)
-        {
-            tray.Visible=false;
-            tray.Visible=true;
-        }
-        testEnd=shownDue=hiddenDue=0;
+        testEnd=hiddenDue=0;
         Mark(false);
     }
 
@@ -201,20 +189,10 @@ internal sealed class BiteAlerts : IDisposable
         if (Testing && (hooked || now>=testEnd || !game.Active || !game.Data.Notify)) Clear();
         if (!Testing && (!hooked || !game.Data.Notify)) { Clear(); return; }
         long id=Testing ? -testEnd : game.Data.Due;
-        if (shownDue!=0 && id!=shownDue) Clear();
+        if (card!=null && card.Due!=id) CloseCard();
         Mark(true);
         if (!mayShow()) { CloseCard(); return; }
         int seconds=Testing ? (int)Math.Ceiling((testEnd-now)/1000.0) : game.Remaining(now);
-        if (shownDue!=id)
-        {
-            shownDue=id;
-            string title=Testing ? WeatherText.T("湖光 · 测试通知","湖光 · 測試通知","LakeView · Test") :
-                WeatherText.T("湖光 · 有鱼咬钩！","湖光 · 有魚上鉤！","LakeView · Fish on!");
-            string text=Testing ? WeatherText.T("这是一条测试提醒，不影响钓鱼进度。","這是測試提醒，不影響釣魚進度。","Test only. Your fishing progress is unchanged.") :
-                WeatherText.T("点击通知或右上角倒计时提竿。","按通知或右上角倒數計時提竿。","Click the notification or countdown to reel in.");
-            try { tray.ShowBalloonTip(30000,title,text,ToolTipIcon.Info); }
-            catch (System.ComponentModel.Win32Exception) { /* Keep the independent card. */ }
-        }
         if (hiddenDue==id) return;
         if (card==null)
         {
@@ -233,7 +211,6 @@ internal sealed class BiteAlerts : IDisposable
 
     public void Dispose()
     {
-        tray.BalloonTipClicked-=OnBalloon;
-        CloseCard();
+        Clear();
     }
 }

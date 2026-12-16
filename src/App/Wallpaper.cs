@@ -168,7 +168,7 @@ internal sealed class Wallpaper : ApplicationContext
     private readonly ToolStripMenuItem fishingMode=new ToolStripMenuItem(WeatherText.T("钓鱼模式","釣魚模式","Fishing mode"));
     private readonly ToolStripMenuItem fishMenu=new ToolStripMenuItem(WeatherText.T("湖畔垂钓…","湖畔垂釣…","Fishing…"));
     private readonly ToolStripMenuItem quickLift=new ToolStripMenuItem(WeatherText.T("提竿","提竿","Reel in"));
-    private readonly ToolStripMenuItem alerts=new ToolStripMenuItem(WeatherText.T("上鱼提醒（Windows 通知和倒计时）","上鉤提醒（Windows 通知和倒數）","Bite alerts (Windows and countdown)"));
+    private readonly ToolStripMenuItem alerts=new ToolStripMenuItem(WeatherText.T("上鱼提醒","上鉤提醒","Bite alerts"));
     private long nextFishUi, lastLift;
     private readonly Icon normalIcon, biteIcon;
     private readonly BiteAlerts biteAlerts;

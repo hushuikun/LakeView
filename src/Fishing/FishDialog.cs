@@ -251,11 +251,11 @@ internal sealed class FishDialog : Form
         T(Fish.Baits[d.Bait]+"  ·  "+Fish.Lures[d.Bait],48,518,452,28,14,Sea,true);
         T("鱼饵用完或鱼逃走后，自动换回免费面团。",48,549,455,25,13,Muted);
         Box(541,289,295,303,White,14);
-        T("上鱼通知",560,303,145,34,17,Ink,true);
+        T("上鱼提醒",560,303,145,34,17,Ink,true);
         Box(760,307,52,26,d.Notify?Sea:C(0x94aaa8),13);
         g.FillEllipse(Brushes.White,d.Notify?789:763,310,20,20);
         Hit(559,301,255,38,game.Notifications);
-        T(d.Notify?"Windows 通知和倒计时已开启":"仅浮漂和托盘提醒",560,338,257,24,13,Muted);
+        T(d.Notify?"点击右上角倒计时即可提竿":"倒计时已关闭，仍可查看浮漂和托盘",560,338,257,24,13,Muted);
         T("咬钩时单击托盘图标，或在此按空格。",560,363,261,24,13,Muted);
         using(var pen=new Pen(Edge))g.DrawLine(pen,562,402,814,402);
         T("垂钓记录",560,410,200,35,16,Ink,true);
