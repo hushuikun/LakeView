@@ -82,9 +82,15 @@ internal static class FishingTests
                 game.Bite+=delegate {events++;};
                 Assert(!game.Lift(due-1),"too early");
                 game.Advance(due);game.Advance(due+100);
-                Assert(events==1 && game.Data.Stock[3]==4 && game.Remaining(due)==60,"single bite and one bait");
+                Assert(events==1 && game.Data.Stock[3]==4 && game.Remaining(due)==600 && game.Countdown(due)=="10:00","single bite and one bait");
                 Shot(game,0,"bite",due+9000);
-                Assert(game.Lift(due+59999) && !game.Lift(due+59999),"before cutoff once");
+                var restored=new FishingGame(file,new Random(5),water,due+300000);
+                restored.Advance(due+300000);
+                Assert(restored.Countdown(due+300000)=="5:00" && restored.Data.Hook!=null &&
+                    restored.Data.Stock[3]==4 && restored.Data.Due==due,"mid-bite reload");
+                game.Advance(due+60000);
+                Assert(game.Countdown(due+60000)=="9:00" && game.Data.Escaped==0,"old deadline is no longer active");
+                Assert(game.Lift(due+599999) && !game.Lift(due+599999),"before cutoff once");
                 var item=game.Data.Last;
                 Assert(game.Data.Count[item.Id]==1 && game.Data.Bag.Count==1,"landing");
                 int coins=game.Data.Coins;
@@ -93,8 +99,8 @@ internal static class FishingTests
                 due=game.Data.Due;
                 game.Advance(due);
                 Assert(events==1,"alerts off");
-                game.Toggle(due+1000);game.Toggle(due+59000);
-                Assert(game.Remaining(due+59000)==1 && !game.Lift(due+60000) && game.Data.Escaped==1 && game.Data.Bait==0,"escape at cutoff");
+                game.Toggle(due+1000);game.Toggle(due+599000);
+                Assert(game.Remaining(due+599000)==1 && !game.Lift(due+600000) && game.Data.Escaped==1 && game.Data.Bait==0,"escape at cutoff");
                 due=game.Data.Due;game.Advance(due+86400000);
                 Assert(game.Data.Escaped==2 && game.Data.Due>due+86400000,"resume after long absence");
                 due=game.Data.Due;game.Advance(due);
@@ -120,6 +126,109 @@ internal static class FishingTests
         }
         Shot(demo,1,"guide",now); Shot(demo,2,"bag",now);
         Console.WriteLine("PASS: fishing mode, ecology, timing, bite, escape, discovery, wallet, storage and UI");
+    }
+
+    internal static void Animations(Sky day, GpuScene gpu)
+    {
+        var rod=new Motion(77) { Enabled=false, Fishing=true, Pull=1.16, BiteSeed=19 };
+        for (int minute=0;minute<10;minute++)
+        {
+            double high=0, low=99, left=2000, right=0;
+            for(int frame=0;frame<600;frame++)
+            {
+                double age=60*minute+frame*.1;
+                rod.BiteAge=age;
+                var pose=rod.FloatPose(day,age);
+                high=Math.Max(high,pose.Bend); low=Math.Min(low,pose.Bend);
+                left=Math.Min(left,pose.Foot.X); right=Math.Max(right,pose.Foot.X);
+                Assert(pose.RodEnd.Y<pose.Foot.Y-16 && pose.Foot.X>1000 && pose.Foot.X<1218,"line endpoints");
+            }
+            Assert(high>22 && low<6 && right-left>29,"fight and rest minute "+minute);
+        }
+        rod.BiteAge=600;
+        Assert(rod.FloatPose(day,600).Bend==0,"no pull after timeout");
+        rod.BiteAge=542;
+        rod.Fishing=false;
+        Assert(rod.FloatPose(day,542).Bend==0,"no gear when off");
+        var leap=new Motion(14) {Fishing=false};
+        leap.Begin(Motion.Visitor.LeapingFish,0);
+        var frameSize=new Size(1600,900);
+        var center=leap.LeapCenter;
+        int cx=(int)(center.X*1600/1920),cy=(int)(center.Y*900/1080);
+        Console.WriteLine("Leap center {0} {1}, peak {2}",cx,cy,leap.LeapPeak);
+        using(var a=new Bitmap(1600,900))
+        using(var g=Graphics.FromImage(a))
+        {
+            leap.Draw(g,frameSize,day,leap.LeapPeak);
+            int pixels=0;
+            for(int y=cy-100;y<cy-10;y++)
+            for(int x=cx-30;x<cx+30;x++) if(a.GetPixel(x,y).A>90) pixels++;
+            Assert(pixels>25,"leaping fish visible above lake without gear");
+            leap.Enabled=false;
+            leap.Update(leap.LeapPeak,day);
+            Assert(leap.Current==Motion.Visitor.None,"random wildlife off cancels leap");
+            g.Clear(Color.Transparent);
+            leap.Draw(g,frameSize,day,leap.LeapPeak);
+            for(int y=cy-100;y<cy-10;y++)
+            for(int x=cx-30;x<cx+30;x++) Assert(a.GetPixel(x,y).A==0,"no jump when disabled");
+            if(gpu==null)
+            {
+                rod.Fishing=true;
+                Landscape.Draw(g,frameSize,day);
+                rod.Draw(g,frameSize,day,542);
+                a.Save("dist/fight-software.png",ImageFormat.Png);
+            }
+        }
+        if(gpu!=null)
+        {
+            // A wild fish can leap independently of a hooked fish on the same screen.
+            var simultaneous=new Motion(14) { Fishing=true, BiteAge=544, BiteSeed=19, Pull=1.16 };
+            simultaneous.Begin(Motion.Visitor.LeapingFish,0);
+            double peak=simultaneous.LeapPeak;
+            gpu.Draw(day,simultaneous,peak,peak);
+            using(var scene=gpu.Snapshot())
+            {
+                scene.Save("dist/leap-with-bite.png",ImageFormat.Png);
+                var alone=new Motion(14) { Fishing=true, BiteAge=544, BiteSeed=19, Pull=1.16 };
+                gpu.Draw(day,alone,peak,peak);
+                using(var compare=gpu.Snapshot())
+                {
+                    int pixels=0;
+                    for(int y=cy-110;y<cy-10;y++)
+                    for(int x=cx-30;x<cx+30;x++)
+                        if(scene.GetPixel(x,y)!=compare.GetPixel(x,y)) pixels++;
+                    Assert(pixels>25,"jump visible while fighting");
+                    for(int y=510;y<640;y+=2)
+                    for(int x=850;x<1170;x+=2)
+                        Assert(scene.GetPixel(x,y)==compare.GetPixel(x,y),"leap clear of tackle");
+                }
+            }
+            leap.Enabled=true;
+            leap.Begin(Motion.Visitor.LeapingFish,0);
+            center=leap.LeapCenter;
+            cx=(int)(center.X*1600/1920);cy=(int)(center.Y*900/1080);
+            Directory.CreateDirectory("dist/jump-frames");
+            Directory.CreateDirectory("dist/run-frames");
+            for(int i=0;i<75;i++)
+            {
+                double t=i/25.0;
+                gpu.Draw(day,leap,t,t);
+                using(var b=gpu.Snapshot())
+                using(var crop=b.Clone(new Rectangle(cx-170,cy-116,340,166),PixelFormat.Format32bppArgb))
+                    crop.Save("dist/jump-frames/"+i.ToString("D3")+".png",ImageFormat.Png);
+            }
+            rod.Fishing=true;
+            for(int i=0;i<150;i++)
+            {
+                double t=540+i/20.0;
+                rod.BiteAge=t;
+                gpu.Draw(day,rod,t,10+t-540);
+                using(var b=gpu.Snapshot())
+                using(var crop=b.Clone(new Rectangle(811,482,432,208),PixelFormat.Format32bppArgb))
+                    crop.Save("dist/run-frames/"+i.ToString("D3")+".png",ImageFormat.Png);
+            }
+        }
+        Console.WriteLine("PASS: random fish, hidden gear, 10 minutes of flex and lateral pulls");
     }
 
     internal static void Render(GpuScene gpu)

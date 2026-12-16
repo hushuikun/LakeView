@@ -225,7 +225,7 @@ internal sealed class GpuScene : IDisposable
             rig=movement.Fishing;
         }
         var pose=movement.FloatPose(sky,t);
-        Four("fishing",rig ? Motion.Tip.X : -1,Motion.Tip.Y,pose.Foot.X,pose.Foot.Y);
+        Four("fishing",rig ? pose.RodEnd.X : -1,pose.RodEnd.Y,pose.Foot.X,pose.Foot.Y);
         Four("tug",pose.Depth,pose.Lean,pose.Tension,pose.Wake);
         Four("squall",storm.Gust,storm.Flash,storm.X,0);
         bool animated=movement.Current!=Motion.Visitor.None || Motion.Falling(sky);

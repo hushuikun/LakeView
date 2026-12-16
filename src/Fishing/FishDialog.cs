@@ -190,7 +190,7 @@ internal sealed class FishDialog : Form
         if(d.Hook!=null)
         {
             Box(660,12,176,44,C(0xad471d));
-            T("提竿   "+game.Remaining(now)+" 秒  ·  空格",660,12,176,44,16,White,true,1);
+            T("提竿   "+game.Countdown(now)+"  ·  空格",660,12,176,44,16,White,true,1);
             Hit(660,12,176,44,lift);
         }
         else
@@ -224,12 +224,12 @@ internal sealed class FishDialog : Form
         var elapsed=TimeSpan.FromMilliseconds(Math.Max(0,now-d.Start));
         string stamp=((int)elapsed.TotalHours).ToString("00")+elapsed.ToString(@"\:mm\:ss");
         T(biting?"鱼咬钩了！":"静候咬钩   "+stamp,51,139,490,49,30,White,true);
-        T(biting?"一分钟内提竿，超时鱼会逃走。":"按真实时间计时，关掉面板后继续垂钓。",53,190,520,27,15,White);
+        T(biting?"十分钟内提竿，超时鱼会逃走。":"按真实时间计时，关掉面板后继续垂钓。",53,190,520,27,15,White);
         T("累计  "+d.Count.Sum()+" 尾     /     已收录  "+d.Count.Count(n=>n>0)+" 种     /     逃走  "+d.Escaped+" 尾",53,225,520,25,14,White);
         if(biting)
         {
             Box(602,138,202,66,C(0xb34821),13);
-            T("提竿   "+game.Remaining(now)+" 秒",602,138,202,66,22,White,true,1);
+            T("提竿   "+game.Countdown(now),602,138,202,66,22,White,true,1);
             Hit(602,138,202,66,lift);
         }
         Box(28,289,495,303,White,14);
@@ -255,7 +255,7 @@ internal sealed class FishDialog : Form
         Box(760,307,52,26,d.Notify?Sea:C(0x94aaa8),13);
         g.FillEllipse(Brushes.White,d.Notify?789:763,310,20,20);
         Hit(559,301,255,38,game.Notifications);
-        T(d.Notify?"Windows 通知已开启":"仅浮漂和托盘提醒",560,338,257,24,13,Muted);
+        T(d.Notify?"Windows 通知和倒计时已开启":"仅浮漂和托盘提醒",560,338,257,24,13,Muted);
         T("咬钩时单击托盘图标，或在此按空格。",560,363,261,24,13,Muted);
         using(var pen=new Pen(Edge))g.DrawLine(pen,562,402,814,402);
         T("垂钓记录",560,410,200,35,16,Ink,true);

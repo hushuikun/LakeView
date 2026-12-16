@@ -32,6 +32,7 @@ try {
     $framework = Split-Path $compiler
     $metadata = "$env:SystemRoot\System32\WinMetadata"
     $options = @(
+        '/resource:assets\LakeView.ico,LakeView.ico','/resource:assets\Bite.ico,Bite.ico',
         "/r:$framework\System.Runtime.dll","/r:$metadata\Windows.Foundation.winmd","/r:$metadata\Windows.Devices.winmd",
         '/resource:vendor\cities.gz,cities.gz','/resource:vendor\WEATHER-NOTICE.txt,WEATHER-NOTICE.txt',
         '/resource:vendor\UNICODE-LICENSE.txt,UNICODE-LICENSE.txt',
@@ -48,6 +49,7 @@ try {
         $options += "/resource:$path,$([IO.Path]::GetFileName($path))"
     }
     $sources = @(
+        'src\App\BiteAlerts.cs',
         'src\Weather\Cities.cs','src\Weather\ForecastModel.cs','src\Weather\WindowsLocation.cs','src\Weather\WeatherDialog.cs',
         'src\App\Bootstrap.cs','src\App\SceneOptions.cs','src\Weather\DesktopWeather.cs',
         'src\Fishing\Fishing.cs','src\Fishing\FishDialog.cs',

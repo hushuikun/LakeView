@@ -370,6 +370,12 @@ vec3 bank(vec2 p,vec3 back) {
         float shallow=spot(p.y-shoreY+.047,.037)*smoothstep(.22,.275,p.x)*(1.-smoothstep(.53,.58,p.x));
         uv.y+=shallow*.024*(n(vec2(p.x*.8-drift*.003,p.y*6.+time*.042))-.5);
     }
+    // Bend the portion over open water. Zero slope at the support;
+    // the fishing line starts at the displaced first guide.
+    if(fishing.x>0. && p.x>.62 && p.x<.73 && p.y<.75) {
+        float u=clamp((1400.-p.x*1920.)/182.,0.,1.);
+        uv.y-=(fishing.y-639.)*u*u*(1.5-.5*u)/540.;
+    }
     vec4 art=texture2D(shore,uv);
     if(art.a<.001) return back;
     vec3 base=art.rgb/max(art.a,.001);
@@ -457,7 +463,7 @@ void main() {
         if(p.y<=horizon) c=mirrored(vec2(p.x,p.y*line/horizon));
         else {
             c=water(p);
-            if(fishing.x>0. && p.x>.54 && p.x<.644 && p.y>.58 && p.y<.708) c=tackle(p,c);
+            if(fishing.x>0. && p.x>.50 && p.x<.66 && p.y>.58 && p.y<.708) c=tackle(p,c);
         }
         if(p.y>.5) c=bank(p,c);
         if(clock.z>.5) {

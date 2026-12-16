@@ -428,7 +428,7 @@ internal static class Checks
         Check(Math.Abs(other.Sun.Altitude-day.Sun.Altitude)<0.0001, "same instant across time zones");
         var motion = new Motion(99);
         motion.Update(7, night);
-        Check(motion.Current == Motion.Visitor.Fireflies, "night animals");
+        Check(motion.Current != Motion.Visitor.None && motion.Current != Motion.Visitor.Flock, "night animals");
         motion.Update(60, night);
         Check(motion.Current == Motion.Visitor.None, "animals leave");
         motion.Update(130, new Sky(DateTimeOffset.Parse("2026-12-24T21:00:00+08:00"), city, rain.Weather));
@@ -450,7 +450,8 @@ internal static class Checks
             visit.Update(7, i % 2 == 0 ? day : night);
             kinds.Add(visit.Current);
         }
-        Check(kinds.Count == 3 && !kinds.Contains(Motion.Visitor.None), "random encounters");
+        Check(kinds.Count == 4 && !kinds.Contains(Motion.Visitor.None), "random encounters");
+        FishingTests.Animations(day,gpu);
         if (args.Contains("--live"))
         {
             using (var service = new DesktopWeather(Path.Combine("dist","live-test"), true))

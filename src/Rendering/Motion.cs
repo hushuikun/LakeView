@@ -4,7 +4,7 @@ using System.Drawing.Drawing2D;
 
 internal sealed class Motion
 {
-    internal enum Visitor { None, Flock, Ducks, Fireflies }
+    internal enum Visitor { None, Flock, Ducks, Fireflies, LeapingFish }
     private readonly Random random;
     private readonly double[] noise = new double[2048];
     internal Visitor Current { get; private set; }
@@ -28,6 +28,7 @@ internal sealed class Motion
         count = kind == Visitor.Flock ? random.Next(3, 8) : random.Next(2, 5);
         direction = random.Next(2) == 0 ? 1 : -1;
         height = random.Next(48, 120);
+        if (kind==Visitor.LeapingFish) StartLeap();
     }
 
     internal void Update(double now, Sky sky)
@@ -39,6 +40,7 @@ internal sealed class Motion
         }
         if (!Enabled || Current != Visitor.None || now < next) return;
         bool wet = Falling(sky);
+        if (!wet && random.Next(5)==0) { Begin(Visitor.LeapingFish,now); return; }
         if (sky.Light < 0.28)
             Begin(!wet && random.Next(4) != 0 ? Visitor.Fireflies : Visitor.Ducks, now);
         else
@@ -111,7 +113,8 @@ internal sealed class Motion
             }
         }
         double p = duration > 0 ? (t - start) / duration : 0;
-        if (Current != Visitor.None)
+        if (Enabled && Current==Visitor.LeapingFish) Jump(g,t,sky.Light);
+        else if (Enabled && Current != Visitor.None)
         {
             var local = g.Save();
             if (direction < 0) { g.TranslateTransform(1000, 0); g.ScaleTransform(-1, 1); }
@@ -140,7 +143,8 @@ internal sealed class Motion
     internal struct Pose
     {
         internal PointF Foot;
-        internal float Depth, Lean, Tension, Wake;
+        internal float Depth, Lean, Tension, Wake, Bend;
+        internal PointF RodEnd { get { return new PointF(Tip.X,Tip.Y+Bend); } }
     }
     // Step response of an underdamped spring. Each short tug has a release,
     // so the float resurfaces with a small overshoot, then settles.
@@ -152,10 +156,13 @@ internal sealed class Motion
     internal Pose FloatPose(Sky sky,double t)
     {
         var p=new Pose { Foot=Bobber(sky,t), Lean=(float)(.049*Math.Sin(t*2.4)+.03*sky.Wind), Wake=-1 };
-        if(BiteAge<0 || BiteAge>=60) return p;
+        if(!Fishing || BiteAge<0 || BiteAge>=FishingGame.WindowSeconds) return p;
         double a=BiteAge, down=0,slide=0,lean=0,force=0;
         double k=BiteSeed*.731;
-        for(int i=0;i<42;i++)
+        // Evaluate only the impulses that can still affect the spring. The same
+        // bite age gives the same force after a restart or on a second display.
+        int first=Math.Max(0,(int)((a-5.2)/1.57)+2);
+        for(int i=first;i<=first+7;i++)
         {
             double onset=i==0 ? 0 : i==1 ? .48 : 1.12+(i-2)*1.57+.34*Math.Sin(i*2.7+k);
             double dt=a-onset;
@@ -164,36 +171,83 @@ internal sealed class Motion
             double length=i<2 ? .15 : .36+.23*(1+Math.Cos(i*1.9+k));
             double power=i<2 ? .34 : .89+.28*Math.Cos(i*2.17+k);
             double direction=Math.Sin(i*1.31+k);
+            // Small test taps, then uneven runs interspersed with much quieter lifts.
+            double rest=.53+.32*Math.Cos(onset*.49+k)+.21*Math.Sin(onset*.83+2*k);
+            double strength=i<5 ? 1 : .10+.90*Sky.Ease(rest);
+            power*=strength;
             double impulse=Spring(dt,5.8,10.2)-Spring(dt-length,5.8,10.2);
             double drift=Spring(dt,2.85,4.5)-Spring(dt-length,2.85,4.5);
             down+=power*impulse;
             slide+=power*direction*drift;
-            lean+=direction*impulse;
+            lean+=direction*impulse*strength;
             force+=power*Math.Max(0,drift);
-            if(dt<1.55) p.Wake=(float)(dt/1.55);
+            if(dt<1.55 && strength>.28) p.Wake=(float)(dt/1.55);
         }
-        p.Depth=(float)Math.Max(-3,Math.Min(16,down*14*Pull));
-        p.Tension=(float)Math.Min(1,force*Pull);
-        p.Lean+=(float)(.41*lean);
-        p.Foot.X+=(float)(11*slide*Pull+3*Math.Sin(a*1.76)*p.Tension);
-        p.Foot.Y+=(float)(2.7*force);
+        double envelope=Sky.Ease((a-.75)/2.2);
+        double run=envelope*Sky.Ease(.49+.38*Math.Sin(a*.47+k)+.18*Math.Cos(a*.93-k));
+        double sweep=Math.Sin(a*.88+k)+.32*Math.Sin(a*1.56-2*k);
+        double tension=Math.Min(1,Pull*(.59*force+.58*run+.07*envelope));
+        p.Depth=(float)Math.Max(-3,Math.Min(16,(down*14+run*3.5)*Pull));
+        p.Tension=(float)tension;
+        p.Bend=(float)(tension*(20+10*Pull)+tension*(1.8*Math.Sin(a*12+k)+.9*Math.Sin(a*19)));
+        p.Lean+=(float)(.40*lean+.24*sweep*run);
+        p.Foot.X+=(float)(Pull*(11*slide+18*run*sweep-13*run)+3*Math.Sin(a*1.76)*tension);
+        p.Foot.Y+=(float)(2.7*force-7*run+3*tension*Math.Sin(a*2.01));
         return p;
     }
 
+    // A flexible cantilever anchored just beyond the first support. The top
+    // segment of the software-rendered rod is removed from the cached scenery.
+    private static void Rod(Graphics g, Pose p, double light)
+    {
+        using(var body=new Pen(Color.FromArgb(24,43,48),2))
+        using(var rim=new Pen(Color.FromArgb((int)(45+130*light),159,201,202),.85f))
+        using(var silk=new Pen(Color.FromArgb((int)(40+95*light),210,237,233),.75f))
+        {
+            body.StartCap=body.EndCap=LineCap.Round;
+            PointF previous=new PointF(), guide=p.RodEnd;
+            for(int i=0;i<=40;i++)
+            {
+                float t=i/40f, u=1-t;
+                float bend=p.Bend*u*u*(1+.5f*t);
+                float x=1218+182*t;
+                float y=634+89*t+30*t*t-9*t*t*t+bend;
+                var q=new PointF(x,y);
+                if(i>0)
+                {
+                    body.Width=1.7f+4.4f*t;
+                    g.DrawLine(body,previous,q);
+                    g.DrawLine(rim,previous.X,previous.Y-body.Width*.24f,x,y-body.Width*.24f);
+                }
+                if(i==0 || i==4 || i==10 || i==19 || i==31 || i==40)
+                {
+                    float r=1.4f+2*t;
+                    var eye=new PointF(x,y+5+10*t*t);
+                    g.DrawLine(silk,guide,eye);
+                    body.Width=1.2f;
+                    g.DrawLine(body,x,y,x,eye.Y-r);
+                    g.DrawEllipse(body,x-r*.65f,eye.Y-r,r*1.3f,2*r);
+                    guide=eye;
+                }
+                previous=q;
+            }
+        }
+    }
     private void FloatOnLake(Graphics g, Sky sky, double t)
     {
         if(!Fishing) return;
         var state=g.Save();
         g.ScaleTransform(1000f/1920,420f/1080);
         Pose p=FloatPose(sky,t);
+        Rod(g,p,sky.Light);
         float x=p.Foot.X, y=p.Foot.Y;
         float h=Math.Max(0,13-p.Depth),end=x+h*p.Lean;
         int brightness=(int)(68+187*sky.Light);
         using (var thread=new Pen(Color.FromArgb(brightness/2,217,235,242),.9f))
         using (var paint=new SolidBrush(Color.FromArgb(brightness,brightness/5,12)))
         {
-            float midX=(Tip.X+end)*.5f+4*(1-p.Tension), midY=(Tip.Y+y-h)*.5f;
-            g.DrawBezier(thread,Tip.X,Tip.Y,midX,midY,midX,midY,end,y-h);
+            float midX=(Tip.X+end)*.5f+4*(1-p.Tension), midY=(p.RodEnd.Y+y-h)*.5f;
+            g.DrawBezier(thread,Tip.X,p.RodEnd.Y,midX,midY,midX,midY,end,y-h);
             var body=g.Save();
             g.SetClip(new RectangleF(x-24,y-28,48,28),CombineMode.Intersect);
             thread.Color=Color.FromArgb(brightness,226,233,216);
@@ -208,6 +262,110 @@ internal sealed class Motion
             if(p.Wake>=0) g.DrawEllipse(thread,x-r*.68f,y-r*.12f,1.36f*r,.24f*r);
         }
         g.Restore(state);
+    }
+
+    // A short visit with separate launch and landing disturbances. All distances
+    // below use the 1920 x 1080 shore camera and the same screen-space gravity.
+    private float jumpX, jumpY, sizeFactor, range, airtime;
+    internal PointF LeapCenter { get { return new PointF(jumpX + direction*range*.5f,jumpY); } }
+    internal double LeapPeak { get { return start+.32+airtime*.5; } }
+
+    private void StartLeap()
+    {
+        // Keep both the flight and landing clear of the rod and float.
+        bool right=random.Next(3)==2;
+        jumpX=right ? random.Next(1510,1570) : random.Next(430,853);
+        jumpY=right ? random.Next(650,695) : random.Next(654,782);
+        sizeFactor=(float)((.70+(jumpY-635)/250.0)*(.94+random.NextDouble()*.28));
+        range=(float)((86+random.Next(50))*sizeFactor);
+        airtime=(float)(.66+random.NextDouble()*.26);
+        duration=.32+airtime+1.75;
+    }
+
+    private void Jump(Graphics g,double t,double light)
+    {
+        var frame=g.Save();
+        g.ScaleTransform(1000f/1920,420f/1080);
+        g.TranslateTransform(jumpX,jumpY);
+        g.ScaleTransform(direction,1);
+        double age=t-start-.32;
+        float s=sizeFactor;
+        // A small surface boil precedes takeoff.
+        Splash(g,0,age+.30,s*.56f,light,false);
+        Splash(g,0,age,s*.81f,light,true);
+        Splash(g,range,age-airtime,s*1.18f,light,true);
+        double u=age/airtime;
+        if (u>=-.10 && u<=1.10)
+        {
+            float x=(float)(u*range);
+            double height=88*airtime*airtime*s;
+            float y=(float)(-4*height*u*(1-u));
+            float pitch=(float)(Math.Atan2(4*height*(2*u-1),range)*180/Math.PI);
+            float flick=(float)(Math.Sin(18*u+.2)*4.8);
+            // Mirrored, foreshortened shadow beneath the fish.
+            using (var shadow=new SolidBrush(Color.FromArgb((int)(55+39*light),12,37,47)))
+            {
+                float half=s*(11+7*(float)Math.Sin(u*Math.PI));
+                g.FillEllipse(shadow,x-half,1,2*half,3*s);
+                for(int i=0;i<5;++i)
+                {
+                    float w=half*(1-i*.14f);
+                    g.FillEllipse(shadow,x-w+(float)Math.Sin(t*12+i*3)*s*2,-y*.36f+i*1.8f,2*w,1.1f);
+                }
+            }
+            g.SetClip(new RectangleF(-80,-210,360,211),CombineMode.Intersect);
+            g.TranslateTransform(x,y);
+            g.RotateTransform(pitch);
+            g.ScaleTransform(s,s);
+            int v=(int)(light*143);
+            using(var paint=new LinearGradientBrush(new PointF(0,-6),new PointF(0,6),
+                Color.FromArgb(14,42,48),Color.FromArgb(55+v,81+v,86+v)))
+            using(var ink=new SolidBrush(Color.FromArgb(14,37,43)))
+            using(var fin=new SolidBrush(Color.FromArgb(56+v/2,66+v/3,58+v/3)))
+            using(var shine=new Pen(Color.FromArgb(86+v,232,247,235),.98f))
+            using(var body=new GraphicsPath())
+            {
+                g.FillPolygon(fin,new[]{new PointF(-8,-3),new PointF(-7,-9),new PointF(2,-5)});
+                g.FillPolygon(fin,new[]{new PointF(-8,2),new PointF(-5,8),new PointF(0,4)});
+                g.FillPolygon(ink,new[]{new PointF(-13,flick*.52f),new PointF(-24,flick-6),
+                    new PointF(-21,flick),new PointF(-24,flick+6),new PointF(-13,2+flick*.52f)});
+                body.AddBezier(-16,flick*.52f,-7,-6,8,-10,17,0);
+                body.AddBezier(17,0,11,8,-3,6,-16,flick*.52f+2);
+                body.CloseFigure();
+                g.FillPath(paint,body);
+                g.DrawBezier(shine,-9,1,0,0,6,3,13,1);
+                g.FillEllipse(ink,9,-3,2.1f,2.1f);
+                g.FillPolygon(fin,new[]{new PointF(6,1),new PointF(1,6),new PointF(1,2)});
+            }
+        }
+        g.Restore(frame);
+    }
+
+    private void Splash(Graphics g,float x,double age,float s,double light,bool spray)
+    {
+        if(age<0 || age>1.75) return;
+        using(var pen=new Pen(Color.White,1.15f))
+        using(var drop=new SolidBrush(Color.FromArgb((int)(72+165*light),223,249,247)))
+        {
+            for(int j=0;j<3;j++)
+            {
+                double a=(age-.13*j)/1.36;
+                if(a<0 || a>=1) continue;
+                float radius=s*(float)(4+56*Math.Pow(a,.71));
+                pen.Color=Color.FromArgb((int)((96+140*light)*(1-a)*(1-a)),204,245,248);
+                g.DrawEllipse(pen,x-radius,-radius*.17f,radius*2,radius*.34f);
+            }
+            if (!spray || age>.68) return;
+            for(int i=0;i<23;i++)
+            {
+                double dt=age-.07*noise[1330+i];
+                double h=s*dt*(93+135*noise[1370+i]-388*dt);
+                if(dt<=0 || h<=0) continue;
+                float px=x+(float)(s*(noise[1410+i]-.44)*156*dt);
+                float r=(float)((.94+noise[1450+i]*1.68)*s);
+                g.FillEllipse(drop,px-r*.5f,(float)-h,r,r*(float)(1.7-dt));
+            }
+        }
     }
 
     private void Flock(Graphics g, double t, double p, float aspect, double light)

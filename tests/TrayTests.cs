@@ -10,6 +10,18 @@ internal static class TrayTests
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int command);
 
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr handle,int index);
+    // ContainsFocus is local to our UI thread even when another app owns the keyboard.
+    private static void CheckCard(BiteCard card,IntPtr before)
+    {
+        Require(card!=null && card.TopMost && IsWindowVisible(card.Handle)
+            && Screen.AllScreens.Any(screen=>screen.WorkingArea.Contains(card.Bounds)), "visible countdown");
+        Require((GetWindowLong(card.Handle,-20)&0x08000000)!=0 && GetForegroundWindow()==before
+            && before!=card.Handle,"nonactivating backup");
+    }
+
     private static bool Inspect<T>(string action) where T : Form
     {
         Application.DoEvents();
@@ -109,6 +121,118 @@ internal static class TrayTests
         return ok?0:1;
     }
 
+    static void Require(bool ok,string label)
+    {
+        if(!ok)throw new Exception(label);
+    }
+
+    private static void Snapshot(Form f,string name)
+    {
+        using(var bmp=new Bitmap(f.Width,f.Height))
+        {
+            f.DrawToBitmap(bmp,new Rectangle(Point.Empty,bmp.Size));
+            bmp.Save(Path.Combine(Application.StartupPath,name+".png"));
+        }
+    }
+
+    private static int PermissionTest(DesktopWeather weather)
+    {
+        int prompted=0,opened=0,attempts=0;
+        using (var dialog=new WeatherDialog(weather,delegate {
+            attempts++;
+            if(attempts<=2) throw new UnauthorizedAccessException();
+            if(attempts==3) throw new TimeoutException();
+            return System.Threading.Tasks.Task.FromResult(new[]{Cities.Find(1815577)});
+        }, delegate{opened++;}))
+        using(var timer=new Timer { Interval=65 })
+        {
+            WeatherSettings.Present(dialog);
+            var locate=(Button)dialog.Controls["Locate"];
+            timer.Tick+=delegate {
+                var prompt=Application.OpenForms.Cast<Form>().FirstOrDefault(x=>x.Name=="LocationPermission");
+                if(prompt==null)return;
+                prompted++;
+                Snapshot(prompt,"permission-"+System.Globalization.CultureInfo.CurrentUICulture.Name);
+                ((Button)prompt.Controls[prompted==1 ? "ManualSearch" : "OpenPrivacy"]).PerformClick();
+            };
+            timer.Start();
+            locate.PerformClick();
+            Require(prompted==1 && opened==0 && locate.Enabled,"permission manual path");
+            locate.PerformClick();
+            Require(prompted==2 && opened==1 && locate.Enabled,"permission settings path");
+            locate.PerformClick();
+            Require(prompted==2 && opened==1,"timeout should not prompt");
+            locate.PerformClick();
+            Require(dialog.Controls.OfType<ListBox>().Single().Items.Count==1 && weather.City==null,"retry and await selection");
+            Console.WriteLine("PASS: simulated denial, cancel, settings, timeout and retry without real location");
+        }
+        return 0;
+    }
+
+    private static int AlertTest()
+    {
+        long now=FishingGame.Now;
+        var game=new FishingGame(null,new Random(19),FishingWater.At(null,DateTimeOffset.Now,SeasonChoice.Summer,null),now);
+        int caught=0;
+        bool ready=true;
+        using(var normal=new Icon(typeof(TrayTests).Assembly.GetManifestResourceStream("LakeView.ico"),32,32))
+        using(var mark=new Icon(typeof(TrayTests).Assembly.GetManifestResourceStream("Bite.ico"),16,16))
+        using(var tray=new NotifyIcon { Icon=normal,Visible=false })
+        using(var alerts=new BiteAlerts(tray,game,normal,mark,delegate {if(game.Lift(FishingGame.Now)) caught++;},()=>ready))
+        {
+            Func<BiteCard> current=()=>Application.OpenForms.OfType<BiteCard>().SingleOrDefault();
+            Action<BiteCard> click=card=>typeof(BiteCard).GetMethod("OnMouseClick",System.Reflection.BindingFlags.Instance|
+                System.Reflection.BindingFlags.NonPublic).Invoke(card,new object[]{new MouseEventArgs(MouseButtons.Left,1,30,40,0)});
+            var before=GetForegroundWindow();
+            long scheduled=game.Data.Due;
+            alerts.Test(now); Application.DoEvents();
+            Require(current()!=null && current().Preview && current().Visible,"preview");
+            CheckCard(current(),before);
+            click(current());
+            Require(!alerts.Testing && current()==null && scheduled==game.Data.Due && caught==0,"preview isolated");
+            alerts.Test(now);
+            var preview=current();
+            game.Data.Due=now;
+            game.Bite+=delegate { alerts.Sync(now); };
+            game.Advance(now); Application.DoEvents();
+            var first=current();
+            CheckCard(first,before);
+            Require(preview.IsDisposed && !first.Preview && !alerts.Testing && caught==0,"bite supersedes preview");
+            Console.WriteLine("Visible backup when Windows banner is missing: 1");
+            Snapshot(first,"countdown-"+System.Globalization.CultureInfo.CurrentUICulture.Name);
+            alerts.Sync(now+120000);
+            Require(current()==first && tray.Icon==mark && game.Remaining(now+120000)==480,"visible after 2 minutes");
+            ready=false; alerts.Sync(now+121000);
+            Require(current()==null,"presentation");
+            ready=true; alerts.Sync(now+122000);
+            Require(current()!=null,"return to desktop");
+            current().Close();
+            alerts.Sync(now+123000);
+            Require(current()==null && caught==0,"dismiss only");
+            game.Notifications(); alerts.Sync(now+124000);
+            Require(current()==null && tray.Icon==normal,"disabled");
+            game.Notifications();alerts.Sync(now+125000);
+            Require(current()!=null,"reenable during bite");
+            game.Toggle(now+126000);alerts.Sync(now+126000);
+            Require(current()==null && tray.Icon==normal,"hidden on mode off");
+            game.Toggle(now+127000);alerts.Sync(now+127000);
+            Require(current()!=null,"restored in same hook window");
+            click(current());alerts.Sync(FishingGame.Now);
+            Require(caught==1 && game.Data.Bag.Count==1 && current()==null && tray.Icon==normal,"click reels once");
+            game.Data.Due=now;
+            game.Advance(now);
+            alerts.Sync(now+599999);
+            Require(current()!=null && game.Countdown(now+599999)=="0:01","last second");
+            game.Advance(now+600000);alerts.Sync(now+600000);
+            Require(current()==null && game.Data.Escaped==1 && tray.Icon==normal,"automatic cleanup");
+            alerts.Test(now+600001);
+            alerts.Sync(now+612001);
+            Require(!alerts.Testing && current()==null && caught==1 && tray.Icon==normal,"preview expires without a catch");
+            Console.WriteLine("PASS: test, suppression, click, resume and ten-minute alert expiry");
+        }
+        return 0;
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -122,6 +246,8 @@ internal static class TrayTests
             using (var menu = new ContextMenuStrip())
             using (var controller = new WeatherSettings(weather, SystemIcons.Application))
             {
+                if(args.Length>0 && args[0]=="alert")return AlertTest();
+                if(args.Length>0 && args[0]=="permission")return PermissionTest(weather);
                 if(args.Length>0 && args[0]=="fish")return FishTest(menu);
                 if (args.Length > 0 && args[0] == "scene") return SceneTest(weather, menu);
                 var item = menu.Items.Add("天气与位置…", null, delegate { controller.Configure(); });

@@ -136,7 +136,13 @@ internal sealed class FishingSave
 
 internal sealed class FishingGame
 {
-    internal const long Window=60000;
+    internal const int WindowSeconds=10*60;
+    internal const long Window=WindowSeconds*1000L;
+    internal static string Clock(int seconds)
+    {
+        return String.Format("{0}:{1:00}",seconds/60,seconds%60);
+    }
+    internal string Countdown(long now) { return Clock(Remaining(now)); }
     internal static long Now {get {return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();}}
     internal FishingSave Data {get;private set;}
     internal FishingWater Water;
@@ -204,7 +210,7 @@ internal sealed class FishingGame
     internal bool Active {get {return !blocked && Enabled;}}
     internal int Remaining(long now)
     {
-        return Data.Hook==null ? 0 : (int)Math.Max(0,Math.Min(60,Math.Ceiling((Data.Due+Window-now)/1000.0)));
+        return Data.Hook==null ? 0 : (int)Math.Max(0,Math.Min(WindowSeconds,Math.Ceiling((Data.Due+Window-now)/1000.0)));
     }
     internal void Advance(long now)
     {

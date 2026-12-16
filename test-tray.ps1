@@ -6,6 +6,7 @@ try {
     $framework = Split-Path $compiler
     $metadata = "$env:SystemRoot\System32\WinMetadata"
     $options = @(
+        '/resource:assets\LakeView.ico,LakeView.ico','/resource:assets\Bite.ico,Bite.ico',
         "/r:$framework\System.Runtime.dll","/r:$metadata\Windows.Foundation.winmd","/r:$metadata\Windows.Devices.winmd",
         '/resource:vendor\cities.gz,cities.gz','/resource:vendor\WEATHER-NOTICE.txt,WEATHER-NOTICE.txt',
         '/resource:vendor\UNICODE-LICENSE.txt,UNICODE-LICENSE.txt',
@@ -15,6 +16,7 @@ try {
         '/resource:assets\fishing-banner.jpg,fishing-banner.jpg'
     )
     $sources = @(
+        'src\App\BiteAlerts.cs',
         'src\Weather\Cities.cs','src\Weather\ForecastModel.cs','src\Weather\WindowsLocation.cs','src\Weather\WeatherDialog.cs',
         'tests\TrayTests.cs','src\Fishing\Fishing.cs','src\Fishing\FishDialog.cs',
         'src\Weather\DesktopWeather.cs','src\Weather\WeatherSettings.cs',
@@ -23,7 +25,7 @@ try {
     & $compiler @options @sources
     if ($LASTEXITCODE) { throw 'Tray tests did not compile' }
     foreach ($mode in 'Hidden','Normal') {
-        foreach ($kind in 'weather','scene','fish') {
+        foreach ($kind in 'weather','scene','fish','alert','permission') {
             $log = "$PSScriptRoot\dist\tray-$mode-$kind.log"
             $test = Start-Process -FilePath "$PSScriptRoot\dist\TrayTests.exe" -ArgumentList $kind -WindowStyle $mode -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru
             if (!$test.WaitForExit(12000)) { throw "Tray tests timed out ($mode $kind)" }

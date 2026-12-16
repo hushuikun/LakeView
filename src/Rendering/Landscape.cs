@@ -301,7 +301,11 @@ internal static class Landscape
         {
             tint.SetColorMatrix(color);
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            // Motion redraws the flexible rod above the water, up to x=1400.
+            var saved=g.Save();
+            if (fishing) g.SetClip(RectangleF.FromLTRB(1200*1000f/1920,610*420f/1080,1400*1000f/1920,790*420f/1080), CombineMode.Exclude);
             g.DrawImage(layer, new Rectangle(0,210,1000,210),0,0,layer.Width,layer.Height,GraphicsUnit.Pixel,tint);
+            g.Restore(saved);
         }
     }
 }

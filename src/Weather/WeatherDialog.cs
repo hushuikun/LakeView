@@ -37,6 +37,53 @@ internal sealed class WeatherDialog : Form
     private readonly CheckBox online = new CheckBox();
     private readonly Button search = new Button(), nearby = new Button(), apply = new Button(), clear = new Button();
     private bool busy;
+    private readonly Func<Task<WeatherCity[]>> locateCities;
+    private readonly Action openPrivacy;
+
+    private void OpenPrivacy()
+    {
+        try { Process.Start(new ProcessStartInfo("ms-settings:privacy-location") { UseShellExecute=true }); }
+        catch (Exception e)
+        {
+            if (!(e is System.ComponentModel.Win32Exception || e is InvalidOperationException)) throw;
+            status.Text=T("请打开 Windows 设置 → 隐私和安全性 → 位置。",
+                "請開啟 Windows 設定 → 隱私權與安全性 → 位置。",
+                "Open Windows Settings → Privacy & security → Location.");
+        }
+    }
+
+    private void PermissionHelp()
+    {
+        using (var prompt = new Form {
+            Text=T("湖光 · 需要位置权限","湖光 · 需要位置權限","LakeView · Location permission"),
+            Name="LocationPermission", StartPosition=FormStartPosition.CenterParent, Font=Font,
+            FormBorderStyle=FormBorderStyle.FixedDialog, ShowInTaskbar=false,
+            AutoScaleMode=AutoScaleMode.Dpi, AutoScaleDimensions=new SizeF(96,96),
+            BackColor=BackColor, ForeColor=ForeColor, MaximizeBox=false, MinimizeBox=false,
+            ClientSize=new Size(460,222) })
+        {
+            var title=new Label { Text=T("允许湖光查找附近城市","允許湖光尋找附近城市","Allow LakeView to find nearby cities"),
+                AutoSize=false, Bounds=new Rectangle(19,15,428,32) };
+            using (var heading=new Font(Font.FontFamily,12,FontStyle.Bold))
+            {
+                title.Font=heading;
+                var explanation=new Label { Bounds=new Rectangle(19,54,422,110),
+                    Text=T("请在 Windows 中开启“定位服务”，并允许桌面应用访问位置。返回后再点一次“使用 Windows 定位”。\n\n湖光只用这次定位在本机查找附近城市。你也可以手动搜索。",
+                        "請在 Windows 開啟「定位服務」，並允許桌面應用程式存取位置。返回後再按一次「使用 Windows 定位」。\n\n湖光只會在本機尋找附近城市。你也可以手動搜尋。",
+                        "Turn on Location services and allow desktop apps to access your location. Return here and click Use Windows location again.\n\nLakeView matches nearby cities on this device. You can also search manually.") };
+                var cancel=new Button { Name="ManualSearch",Text=T("手动搜索","手動搜尋","Search manually"),
+                    DialogResult=DialogResult.Cancel,Bounds=new Rectangle(18,170,177,36) };
+                var open=new Button { Name="OpenPrivacy", Text=T("打开位置设置","開啟位置設定","Open location settings"),
+                    BackColor=Color.FromArgb(15,107,101), ForeColor=Color.White, FlatStyle=FlatStyle.Flat,
+                    DialogResult=DialogResult.OK, Bounds=new Rectangle(218,170,224,36) };
+                prompt.Controls.AddRange(new Control[]{title,explanation,cancel,open});
+                prompt.AcceptButton=open;
+                prompt.CancelButton=cancel;
+                if (prompt.ShowDialog(this)==DialogResult.OK) openPrivacy();
+            }
+        }
+    }
+
     private static string T(string cn,string tw,string en) { return WeatherText.T(cn,tw,en); }
 
     private void Place(Control c, string text, int x, int y, int width, int height)
@@ -46,9 +93,11 @@ internal sealed class WeatherDialog : Form
         Controls.Add(c);
     }
 
-    internal WeatherDialog(DesktopWeather weather)
+    internal WeatherDialog(DesktopWeather weather, Func<Task<WeatherCity[]>> locate=null, Action privacy=null)
     {
         this.weather = weather;
+        locateCities=locate ?? WindowsLocation.Nearby;
+        openPrivacy=privacy ?? OpenPrivacy;
         Text = T("湖光 · 天气与位置","湖光 · 天氣與位置","LakeView · Weather & location");
         Font = new Font(WeatherText.Chinese ? "Microsoft YaHei UI" : "Segoe UI", 10F);
         BackColor = Color.FromArgb(245,248,247);
@@ -62,6 +111,7 @@ internal sealed class WeatherDialog : Form
         Place(status,"",20,14,528,49);
         Place(query,"",20,70,268,30);
         Place(search,T("搜索","搜尋","Search"),296,66,86,32);
+        nearby.Name="Locate";
         Place(nearby,T("使用 Windows 定位","使用 Windows 定位","Use Windows location"),390,66,158,32);
         Place(results,"",20,106,528,139);
         Place(new Label(),T("离线搜索城市。Windows 定位只查找附近城市，设备坐标不会被湖光保存或上传。",
@@ -128,7 +178,7 @@ internal sealed class WeatherDialog : Form
     private async Task Find(bool locate)
     {
         if (busy) return;
-        if (locate) query.Clear();
+        if (locate) Activate();
         string text = query.Text.Trim();
         if (!locate && text.Length == 0) { query.Focus(); return; }
         busy = true;
@@ -137,7 +187,7 @@ internal sealed class WeatherDialog : Form
         status.Text = T("正在查找城市…","正在尋找城市…","Finding cities…");
         try
         {
-            var cities = locate ? await WindowsLocation.Nearby() : await weather.FindCities(text);
+            var cities = locate ? await locateCities() : await weather.FindCities(text);
             if (IsDisposed) return;
             results.Items.AddRange(cities);
             status.Text = cities.Length == 0 ? T("未找到城市，请试试其他名称。","找不到城市，請試試其他名稱。","No cities found. Try another name.") :
@@ -145,9 +195,18 @@ internal sealed class WeatherDialog : Form
         }
         catch (Exception e)
         {
-            if (!IsDisposed) status.Text = e is UnauthorizedAccessException ?
-                T("未授权定位，可以手动搜索城市。","未授權定位，可以手動搜尋城市。","Location access denied. You can search manually.") :
-                T("暂时找不到位置，请手动输入城市。","暫時找不到位置，請手動輸入城市。","Location unavailable. Enter a city name instead.");
+            if (IsDisposed) return;
+            if (locate && (e is UnauthorizedAccessException || e.HResult == unchecked((int)0x800704EC)))
+            {
+                status.Text=T("未授权定位。设置后请重试，或手动搜索城市。",
+                    "未授權定位。設定後請重試，或手動搜尋城市。",
+                    "Location access denied. Try again after changing settings or search manually.");
+                PermissionHelp();
+            }
+            else status.Text = locate ?
+                T("暂时无法定位。请检查网络或手动输入城市。","暫時無法定位。請檢查網路或手動輸入城市。",
+                    "Location unavailable. Check connectivity or search manually.") :
+                T("无法查询离线城市库。","無法查詢離線城市庫。","The offline city index is unavailable.");
         }
         finally { busy = false; if (!IsDisposed) Buttons(); }
     }

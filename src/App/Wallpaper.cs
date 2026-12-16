@@ -168,8 +168,12 @@ internal sealed class Wallpaper : ApplicationContext
     private readonly ToolStripMenuItem fishingMode=new ToolStripMenuItem(WeatherText.T("钓鱼模式","釣魚模式","Fishing mode"));
     private readonly ToolStripMenuItem fishMenu=new ToolStripMenuItem(WeatherText.T("湖畔垂钓…","湖畔垂釣…","Fishing…"));
     private readonly ToolStripMenuItem quickLift=new ToolStripMenuItem(WeatherText.T("提竿","提竿","Reel in"));
-    private readonly ToolStripMenuItem alerts=new ToolStripMenuItem(WeatherText.T("上鱼时发送 Windows 通知","上鉤時傳送 Windows 通知","Notify me when a fish bites"));
-    private long nextFishUi, balloonDue, lastLift;
+    private readonly ToolStripMenuItem alerts=new ToolStripMenuItem(WeatherText.T("上鱼提醒（Windows 通知和倒计时）","上鉤提醒（Windows 通知和倒數）","Bite alerts (Windows and countdown)"));
+    private long nextFishUi, lastLift;
+    private readonly Icon normalIcon, biteIcon;
+    private readonly BiteAlerts biteAlerts;
+    private readonly ToolStripMenuItem testAlert=new ToolStripMenuItem(
+        WeatherText.T("测试上鱼提醒","測試上鉤提醒","Test bite alert"));
     private int revision=-1;
     private string trayLabel;
 
@@ -179,16 +183,18 @@ internal sealed class Wallpaper : ApplicationContext
         menu.Items.Add(quickLift);
         menu.Items.Add(fishMenu);
         menu.Items.Add(alerts);
+        menu.Items.Add(testAlert);
+        testAlert.Click+=delegate {
+            if (biteAlerts!=null) biteAlerts.Test(FishingGame.Now);
+        };
         fishingMode.Click+=delegate {
             game.Toggle(FishingGame.Now);
             if(!game.Enabled && fishingDialog!=null) fishingDialog.Close();
-            if(!game.Enabled) DismissAlert();
             UpdateSky();
             RefreshFishing(FishingGame.Now);
         };
         alerts.Click+=delegate {
             game.Notifications();
-            if(!game.Data.Notify) DismissAlert();
             RefreshFishing(FishingGame.Now);
         };
         fishMenu.Click+=delegate { OpenFishing(0); };
@@ -196,25 +202,21 @@ internal sealed class Wallpaper : ApplicationContext
         tray.MouseClick+=delegate(object sender,MouseEventArgs e) {
             if(game.Enabled && game.Data.Hook!=null && e.Button==MouseButtons.Left) Lift();
         };
-        tray.BalloonTipClicked+=delegate {
-            if(game.Enabled && balloonDue==game.Data.Due && game.Data.Hook!=null) Lift();
-        };
         menu.Items.Add(new ToolStripSeparator());
     }
-    private void DismissAlert()
-    {
-        if(balloonDue==0) return;
-        balloonDue=0;
-        if(tray.Visible) {tray.Visible=false;tray.Visible=true;}
-    }
+
     private void NotifyBite()
     {
-        if(verify || !game.Active || !game.Data.Notify) return;
-        int seconds=game.Remaining(FishingGame.Now);
-        if(seconds<=0) return;
-        balloonDue=game.Data.Due;
-        tray.ShowBalloonTip(30000,WeatherText.T("湖光 · 有鱼咬钩！","湖光 · 有魚上鉤！","LakeView · Fish on!"),String.Format(WeatherText.T("请在 {0} 秒内点击通知或托盘图标提竿。","請在 {0} 秒內按通知或系統匣圖示提竿。","Click this notification or the tray icon within {0} seconds to reel in."),seconds),ToolTipIcon.Info);
+        if (!verify && biteAlerts!=null) biteAlerts.Sync(FishingGame.Now);
     }
+
+    private static Icon ReadIcon(string name, int size)
+    {
+        using (var stream=typeof(Wallpaper).Assembly.GetManifestResourceStream(name))
+        using (var loaded=new Icon(stream,size,size))
+            return (Icon)loaded.Clone();
+    }
+
     private void OpenFishing(int page)
     {
         if(!game.Enabled) return;
@@ -230,7 +232,6 @@ internal sealed class Wallpaper : ApplicationContext
     {
         if(!game.Active) return;
         bool success=game.Lift(FishingGame.Now);
-        DismissAlert();
         RefreshFishing(FishingGame.Now);
         if(success)
         {
@@ -247,11 +248,13 @@ internal sealed class Wallpaper : ApplicationContext
         alerts.Checked=game.Data.Notify;
         bool biting=game.Active && game.Data.Hook!=null;
         quickLift.Visible=biting;
-        if(!biting || !game.Data.Notify) DismissAlert();
+        if (!verify && biteAlerts!=null) biteAlerts.Sync(now);
+        testAlert.Visible=game.Enabled;
+        testAlert.Enabled=game.Active && game.Data.Notify && !biting && biteAlerts!=null && !biteAlerts.Testing;
         if(biting)
         {
-            quickLift.Text=String.Format(WeatherText.T("立即提竿 · 剩余 {0} 秒","立即提竿 · 剩餘 {0} 秒","Reel in · {0}s left"),game.Remaining(now));
-            tray.Text=String.Format(WeatherText.T("湖光 · 有鱼咬钩！单击提竿 {0} 秒","湖光 · 有魚上鉤！按一下提竿 {0} 秒","LakeView · Fish on! Click to reel in · {0}s"),game.Remaining(now));
+            quickLift.Text=String.Format(WeatherText.T("立即提竿 · 剩余 {0}","立即提竿 · 剩餘 {0}","Reel in · {0} left"),game.Countdown(now));
+            tray.Text=String.Format(WeatherText.T("湖光 · 有鱼咬钩！单击提竿 {0}","湖光 · 有魚上鉤！按一下提竿 {0}","LakeView · Fish on! Click to reel in · {0}"),game.Countdown(now));
         }
         else tray.Text=trayLabel;
         if(fishingDialog!=null) fishingDialog.Redraw();
@@ -276,7 +279,10 @@ internal sealed class Wallpaper : ApplicationContext
         weather.Changed += UpdateSky;
         host = DesktopShell.FindWallpaperHost(DesktopShell.FindHost());
         if (host == IntPtr.Zero) throw new InvalidOperationException(WeatherText.T("未找到 Windows 桌面壁纸层，请在资源管理器启动后重试。","找不到 Windows 桌布層，請在檔案總管啟動後重試。","Windows desktop not found. Start Explorer and try again."));
-        icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        icon = ReadIcon("LakeView.ico",32);
+        int small=SystemInformation.SmallIconSize.Width;
+        normalIcon=ReadIcon("LakeView.ico",small);
+        biteIcon=ReadIcon("Bite.ico",small);
         settings = new WeatherSettings(weather, icon);
         menu.Items.Add(status);
         menu.Items.Add(positions);
@@ -294,10 +300,11 @@ internal sealed class Wallpaper : ApplicationContext
         menu.Items.Add(WeatherText.T("退出湖光","退出湖光","Exit LakeView"), null, delegate { ExitThread(); });
         tray.ContextMenuStrip = menu;
         tray.DoubleClick += delegate { if(!game.Enabled || (game.Data.Hook==null && FishingGame.Now-lastLift>SystemInformation.DoubleClickTime)) settings.Configure(); };
-        tray.Icon = icon;
+        tray.Icon = normalIcon;
         UpdateSky();
         Layout();
         tray.Visible = !verify;
+        biteAlerts=new BiteAlerts(tray,game,normalIcon,biteIcon,Lift);
         game.Bite+=NotifyBite;
         game.Advance(FishingGame.Now);
         RefreshFishing(FishingGame.Now);
@@ -305,10 +312,10 @@ internal sealed class Wallpaper : ApplicationContext
         {
             // The verification instance never touches the user's fishing save.
             fishingMode.PerformClick();
-            bool hidden=!game.Enabled && !fishMenu.Available && !alerts.Available && !quickLift.Available &&
+            bool hidden=!game.Enabled && !fishMenu.Available && !alerts.Available && !testAlert.Available && !quickLift.Available &&
                 views.All(v=>!v.Animation.Fishing);
             fishingMode.PerformClick();
-            bool visible=game.Enabled && fishMenu.Available && alerts.Available &&
+            bool visible=game.Enabled && fishMenu.Available && alerts.Available && testAlert.Available &&
                 views.All(v=>v.Animation.Fishing);
             report.Add("fishing hidden="+hidden+" restored="+visible);
             if(!hidden || !visible) Environment.ExitCode=1;
@@ -466,12 +473,15 @@ internal sealed class Wallpaper : ApplicationContext
         {
             closed = true;
             timer.Dispose();
+            biteAlerts.Dispose();
             tray.Visible = false;
             if (sceneDialog != null) sceneDialog.Dispose();
             if(fishingDialog!=null) fishingDialog.Dispose();
             settings.Dispose();
             tray.Dispose();
             icon.Dispose();
+            normalIcon.Dispose();
+            biteIcon.Dispose();
             menu.Dispose();
             weather.Dispose();
             foreach (View v in views) v.Dispose();

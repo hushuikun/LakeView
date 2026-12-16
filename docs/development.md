@@ -18,8 +18,8 @@
 | 命令 | 覆盖范围 |
 | --- | --- |
 | `.\build.ps1 -Test` | 离线天气、日月、星表、动物、场景设置、垂钓逻辑和软件绘制 |
-| `.\build.ps1 -Test -Gpu` | 在有 OpenGL 支持的桌面上验证动态渲染、浮漂、纯湖景与雷雨 |
-| `.\test-tray.ps1` | 短暂显示测试窗口，检查隐藏和正常启动时的天气、场景与钓鱼面板 |
+| `.\build.ps1 -Test -Gpu` | 在有 OpenGL 支持的桌面上验证动态渲染、鱼跃、十分钟拉扯、纯湖景与雷雨 |
+| `.\test-tray.ps1` | 短暂显示测试窗口，检查隐藏和正常启动时的天气、场景与钓鱼面板，以及提醒卡片、模拟定位授权和重试 |
 | `.\build.ps1 -Test -Live` | 使用独立的长沙城市中心测试档，优先使用有效缓存。首次使用前由负责人阅读、理解并接受 [MET 服务条款](https://docs.api.met.no/doc/TermsOfService) |
 
 手动测试桌面挂载时可以运行 `.\dist\LakeView.exe --verify`。程序将短暂挂载到桌面，约 12 秒后退出。报告 `dist/desktop-check.txt` 可能含有当地城市和显卡名称，分享前请检查内容。
@@ -30,6 +30,7 @@
 
 ```powershell
 python -m pip install Pillow numpy
+python tools/icons.py
 python tools/shore.py
 .\build.ps1 -Test -Gpu
 python tools/fish-art.py
@@ -37,7 +38,9 @@ python tools/fish-art.py
 
 `shore.py` 同时绘制带钓具和不带钓具的岸边。`fish-art.py` 读取 `assets/fish.txt`，并使用显卡测试生成的 `dist/day.png` 制作横幅。鱼种编号对应图集位置与存档索引，新增鱼种时要保留已有编号。
 
-在显卡回归测试完成后，使用以下命令生成动态预览。所有帧和预览都位于 `dist/`。
+`icons.py` 生成正常和咬钩状态的多尺寸图标及 `dist/tray-preview.png`。托盘测试不读取设备位置，使用内存钓鱼存档。运行 `dist/TrayTests.exe alert en-US` 或 `dist/TrayTests.exe permission zh-TW` 可检查不同语言的卡片和授权窗口。
+
+显卡测试将鱼跃和咬钩九分钟后的拉扯片段分别输出到 `jump-frames`（25 帧/秒）和 `run-frames`（20 帧/秒）。测试完成后，使用以下命令生成动态预览。所有帧和预览都位于 `dist/`。
 
 ```powershell
 .\dist\Checks.exe --reel
