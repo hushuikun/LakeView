@@ -50,6 +50,11 @@ internal sealed class View : Form
         bool covered=state==DesktopCoverage.State.Covered;
         bool pause=covered && coveredOnce;
         coveredOnce=covered;
+        SetPaused(pause);
+    }
+
+    internal void SetPaused(bool pause)
+    {
         if(Paused==pause) return;
         Paused=pause;
         nextFrame=0;
@@ -66,8 +71,12 @@ internal sealed class View : Form
         ShowInTaskbar = false;
         AutoScaleMode = AutoScaleMode.None;
         BackColor = Color.FromArgb(28, 56, 76);
-        DesktopShell.Attach(this, host);
-        DesktopShell.Place(this, host, monitor);
+        try
+        {
+            DesktopShell.Attach(this, host);
+            DesktopShell.Place(this, host, monitor);
+        }
+        catch { Dispose(); throw; }
         if (Environment.GetEnvironmentVariable("LAKEVIEW_SOFTWARE") != "1")
         {
             try
@@ -175,7 +184,7 @@ internal sealed class View : Form
     }
 }
 
-internal sealed class Wallpaper : ApplicationContext
+internal sealed partial class Wallpaper : ApplicationContext
 {
     private readonly List<View> views = new List<View>();
     private readonly Timer timer = new Timer { Interval = 50 };
@@ -194,6 +203,9 @@ internal sealed class Wallpaper : ApplicationContext
     private readonly Random seeds = new Random();
     private readonly bool verify, verifyPower;
     private IntPtr host, hiddenPlant;
+    private readonly DesktopEvents desktop;
+    private Action openOnStart;
+    private bool wasSleeping;
     private readonly WeatherSettings settings;
     private static readonly string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LakeView");
     private static readonly string scenePath = Path.Combine(folder, "scene.json");
@@ -365,8 +377,7 @@ internal sealed class Wallpaper : ApplicationContext
         saved = scene = SceneOptions.Load(scenePath);
         weather = new DesktopWeather(folder, true);
         weather.Changed += UpdateSky;
-        host = DesktopShell.FindWallpaperHost(DesktopShell.FindHost());
-        if (host == IntPtr.Zero) throw new InvalidOperationException(Ui.S("app.noDesktop"));
+        desktop=new DesktopEvents();
         icon = ReadIcon("LakeView.ico",32);
         int small=SystemInformation.SmallIconSize.Width;
         normalIcon=ReadIcon("LakeView.ico",small);
@@ -419,7 +430,7 @@ internal sealed class Wallpaper : ApplicationContext
         tray.ContextMenuStrip = menu;
         tray.Icon = normalIcon;
         UpdateSky();
-        Layout();
+        EnsureDesktop();
         tray.Visible = !verify;
         biteAlerts=new BiteAlerts(tray,game,normalIcon,biteIcon,Lift);
         game.Bite+=NotifyBite;
@@ -437,12 +448,11 @@ internal sealed class Wallpaper : ApplicationContext
             report.Add("fishing hidden="+hidden+" restored="+visible);
             if(!hidden || !visible) Environment.ExitCode=1;
         }
-        CoverPlant();
         timer.Tick += Tick;
         timer.Start();
-        if (startup == "--settings") views[0].BeginInvoke(new Action(settingsItem.PerformClick));
-        if (startup == "--fish" && game.Enabled) views[0].BeginInvoke(new Action(fishMenu.PerformClick));
-        if (startup == "--customize") views[0].BeginInvoke(new Action(customize.PerformClick));
+        if (startup == "--settings") openOnStart=settingsItem.PerformClick;
+        if (startup == "--fish" && game.Enabled) openOnStart=fishMenu.PerformClick;
+        if (startup == "--customize") openOnStart=customize.PerformClick;
     }
 
     private void Customize()
@@ -511,20 +521,60 @@ internal sealed class Wallpaper : ApplicationContext
         foreach (View v in views) { UpdateBite(FishingGame.Now,v.Animation); v.SetSky(sky); }
     }
 
-    private void Layout()
+    private void Detach()
     {
-        foreach (View v in views) v.Dispose();
+        foreach(View v in views) v.Dispose();
         views.Clear();
+        host=IntPtr.Zero;
         nextCoverage=0;
-        foreach (Screen screen in Screen.AllScreens)
+        DesktopShell.PlantVisible(hiddenPlant,true);
+        hiddenPlant=IntPtr.Zero;
+    }
+
+    private void EnsureDesktop()
+    {
+        desktop.RegisterSession();
+        EnsureDesktop(Screen.AllScreens.Select(s=>s.Bounds).ToArray(),ResolveDesktop);
+    }
+
+    private static IntPtr ResolveDesktop()
+    {
+        return DesktopShell.FindWallpaperHost(DesktopShell.FindHost());
+    }
+
+    private void EnsureDesktop(Rectangle[] screens,Func<IntPtr> resolve)
+    {
+        if(!DesktopShell.Ready(host) || views.Any(v=>!DesktopShell.Attached(v,host)) ||
+            !views.Select(v=>v.Monitor).SequenceEqual(screens)) Detach();
+        if(screens.Length==0 || screens.Any(s=>s.Width<=0 || s.Height<=0)) return;
+        try
         {
-            var v = new View(host, screen.Bounds, seeds.Next());
-            views.Add(v);
-            UpdateBite(FishingGame.Now,v.Animation);
-            v.SetSky(sky);
-            v.Show();
-            DesktopShell.Place(v, host, screen.Bounds);
+            if(host==IntPtr.Zero)
+            {
+                host=resolve();
+                if(host==IntPtr.Zero) return;
+                DesktopShell.EnableDpiScaling();
+                foreach(var bounds in screens)
+                {
+                    var v=new View(host,bounds,seeds.Next());
+                    views.Add(v);
+                    UpdateBite(FishingGame.Now,v.Animation);
+                    v.SetSky(sky);
+                    v.Show();
+                }
+            }
+            foreach(View v in views)
+            {
+                if(!DesktopShell.Matches(v,host,v.Monitor) || !DesktopShell.InFrontOfRoom(v,host))
+                    DesktopShell.Place(v,host,v.Monitor);
+                if(!DesktopShell.Matches(v,host,v.Monitor)) { Detach(); return; }
+            }
+            CoverPlant();
         }
+        // Explorer may destroy the parent during SetParent or SetWindowPos.
+        // Release even a half-built layout and retry at the next health check.
+        catch(System.ComponentModel.Win32Exception) { Detach(); }
+        catch(ObjectDisposedException) { Detach(); }
     }
 
     private void CoverPlant()
@@ -575,7 +625,28 @@ internal sealed class Wallpaper : ApplicationContext
     private async void Tick(object sender, EventArgs args)
     {
         double seconds = clock.Elapsed.TotalSeconds;
-        if (seconds >= nextCheck)
+        var open=openOnStart;
+        openOnStart=null;
+        if(open!=null) open();
+        if(desktop.Sleeping)
+        {
+            if(!wasSleeping)
+            {
+                wasSleeping=true;
+                foreach(View v in views) v.SetPaused(true);
+            }
+        }
+        else if(wasSleeping || desktop.Refresh)
+        {
+            bool rebuild=desktop.Rebuild;
+            if(desktop.RestoreTray && !verify) { tray.Visible=false; tray.Visible=true; }
+            desktop.RestoreTray=desktop.Rebuild=desktop.Refresh=wasSleeping=false;
+            if(rebuild) Detach();
+            nextCheck=nextCoverage=0;
+            nextFishUi=0;
+            lastSky=DateTimeOffset.MinValue;
+        }
+        if(!desktop.Sleeping && seconds >= nextCheck)
         {
             nextCheck = seconds + 2;
             if(!verify)
@@ -583,13 +654,7 @@ internal sealed class Wallpaper : ApplicationContext
                 var supply=SystemInformation.PowerStatus.PowerLineStatus;
                 if(power!=supply) { power=supply; nextCoverage=0; }
             }
-            if (!DesktopShell.IsWindow(host)) { ExitThread(); return; }
-            if (!views.Select(v => v.Monitor).SequenceEqual(Screen.AllScreens.Select(s => s.Bounds)) ||
-                views.Any(v => v.IsDisposed || !v.IsHandleCreated)) Layout();
-            foreach (View v in views)
-                if (!DesktopShell.Matches(v, host, v.Monitor) || !DesktopShell.InFrontOfRoom(v, host))
-                    DesktopShell.Place(v, host, v.Monitor);
-            CoverPlant();
+            EnsureDesktop();
             if (Math.Abs((DateTimeOffset.UtcNow - lastSky).TotalSeconds) >= 15) UpdateSky();
             if (scene.Weather == WeatherChoice.Auto && !verify) await weather.RefreshIfDue();
             if (closed) return;
@@ -598,6 +663,7 @@ internal sealed class Wallpaper : ApplicationContext
         long now=FishingGame.Now;
         game.Advance(now);
         if(revision!=game.Revision || now>=nextFishUi || now<nextFishUi-1000) RefreshFishing(now);
+        if(desktop.Sleeping) { timer.Interval=250; return; }
         if(seconds>=nextCoverage) CheckCoverage(seconds);
         bool active = Motion.Falling(sky) || (game.Active && game.Data.Hook!=null);
         active=active || views.Any(v=>!v.Paused && v.Animation.Current!=Motion.Visitor.None);
@@ -610,6 +676,7 @@ internal sealed class Wallpaper : ApplicationContext
         timer.Interval=Math.Max(1,(int)Math.Ceiling(delay*1000));
         if (verify && seconds >= 12)
         {
+            if(views.Count==0 || views.Count!=Screen.AllScreens.Length) Environment.ExitCode=1;
             foreach (View v in views)
             {
                 bool ok = DesktopShell.Matches(v, host, v.Monitor) && DesktopShell.InFrontOfRoom(v, host) && v.Painted >= 2;
@@ -633,6 +700,7 @@ internal sealed class Wallpaper : ApplicationContext
         {
             closed = true;
             timer.Dispose();
+            desktop.Dispose();
             biteAlerts.Dispose();
             tray.Visible = false;
             if(fishingDialog!=null && !fishingDialog.IsDisposed) fishingDialog.Close();

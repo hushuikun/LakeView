@@ -26,6 +26,8 @@ Choose **Customize scene**. Each setting can follow real conditions independentl
 
 Changes appear on all displays as you make them. **Save** keeps them. **Cancel** or closing the panel discards the preview. Choose **Reset to live** and save to clear all overrides. **Reset scene overrides** on the tray menu saves that reset immediately.
 
+Locking Windows pauses rendering. LakeView checks the desktop and displays again after unlock or wake. When Explorer restarts, LakeView waits for the desktop to return and restores the wallpaper. Fishing follows real elapsed time, including the ten-minute window to reel in.
+
 **Pause covered displays** is on by default. LakeView pauses each display independently when a fullscreen window covers it or a maximized window fills the work area. Moving the window away resumes animation. Windows Terminal and classic console windows keep the background running even when maximized or out of focus. Fishing, alerts and weather updates continue. If another transparent app triggers a pause, turn this option off in the tray. LakeView remembers your choice.
 
 The tray shows the Sun and Moon’s direction and altitude, plus lunar illumination. The sky uses the selected city and date. A clear night is best for seeing the Milky Way, stars and occasional meteors. The landscape and projection are artistic interpretations. Open **Graphics & performance** in the tray. Changes apply immediately and persist across restarts.

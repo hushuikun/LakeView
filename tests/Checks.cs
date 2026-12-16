@@ -409,6 +409,7 @@ internal static class Checks
 
     internal static int Run(string[] args)
     {
+        if(args.Contains("--recovery")) return Wallpaper.CheckRecovery();
         Storm.SessionSeed=1234;
         if (args.Contains("--storm-reel")) { StormReel(); return 0; }
         if (args.Contains("--reel")) { Reel(); return 0; }

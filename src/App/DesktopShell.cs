@@ -68,6 +68,19 @@ internal static class DesktopShell
         return result;
     }
 
+    internal static bool Ready(IntPtr host)
+    {
+        if(host==IntPtr.Zero || !IsWindowVisible(host)) return false;
+        var name=new StringBuilder(32);
+        return GetClassName(host,name,name.Capacity)>0 && name.ToString()=="WorkerW" &&
+            FindWindowEx(host,IntPtr.Zero,"SHELLDLL_DefView",null)==IntPtr.Zero;
+    }
+
+    internal static bool Attached(Form view, IntPtr host)
+    {
+        return !view.IsDisposed && view.IsHandleCreated && IsWindow(view.Handle) && GetParent(view.Handle)==host;
+    }
+
     internal static IntPtr FindWallpaperHost(IntPtr icons)
     {
         // Explorer creates a WorkerW behind the icon view when its wallpaper layer is requested.
@@ -81,12 +94,14 @@ internal static class DesktopShell
 
     private static IntPtr NextWallpaperWorker(IntPtr parent, IntPtr after)
     {
+        var primary=Screen.PrimaryScreen;
+        if(primary==null) return IntPtr.Zero;
         while ((after = FindWindowEx(parent, after, "WorkerW", null)) != IntPtr.Zero)
         {
             Rectangle bounds;
             if (IsWindowVisible(after) && FindWindowEx(after, IntPtr.Zero, "SHELLDLL_DefView", null) == IntPtr.Zero &&
-                GetClientRect(after, out bounds) && bounds.Width >= Screen.PrimaryScreen.Bounds.Width / 2 &&
-                bounds.Height >= Screen.PrimaryScreen.Bounds.Height / 2) return after;
+                GetClientRect(after, out bounds) && bounds.Width >= primary.Bounds.Width / 2 &&
+                bounds.Height >= primary.Bounds.Height / 2) return after;
         }
         return IntPtr.Zero;
     }
@@ -109,7 +124,7 @@ internal static class DesktopShell
     internal static void Place(Form window, IntPtr host, Rectangle bounds)
     {
         Point origin = bounds.Location;
-        ScreenToClient(host, ref origin);
+        if(!ScreenToClient(host, ref origin)) throw new Win32Exception(Ui.S("app.sizeError"));
         if (!SetWindowPos(window.Handle, Top, origin.X, origin.Y, bounds.Width, bounds.Height, NoActivate))
             throw new Win32Exception(Ui.S("app.sizeError"));
     }

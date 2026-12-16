@@ -23,7 +23,7 @@ cd LakeView
 - **湖畔垂钓**　开启后自动抛竿，咬钩后 10 分钟内点击倒计时或托盘图标提竿。30 种常规鱼和 3 种隐藏鱼共用一本图鉴。关闭钓鱼模式会收起钓具和相关菜单。
 - **本地存档**　天气位置、场景和垂钓进度保存在 `%LOCALAPPDATA%\LakeView`。搜索和附近城市匹配在本机完成。开启天气同步后，MET Norway 会收到 IP 和城市中心坐标。
 
-[使用指南](docs/usage.md) · [开发与测试](docs/development.md) · [第三方依赖和数据](vendor/README.md)
+[使用指南](docs/usage.md) · [开发与测试](docs/development.md) · [开发路线](docs/roadmap.md) · [第三方依赖和数据](vendor/README.md)
 
 | 晴夜星空 | 鱼类图鉴（测试存档） |
 | --- | --- |

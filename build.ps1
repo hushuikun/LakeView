@@ -5,6 +5,7 @@ param(
     [Parameter(ParameterSetName='Checks',Mandatory=$true)][switch]$Test,
     [Parameter(ParameterSetName='Checks')][switch]$Live,
     [Parameter(ParameterSetName='Checks')][switch]$Gpu,
+    [Parameter(ParameterSetName='Checks')][switch]$Recovery,
     [switch]$Bake
 )
 $ErrorActionPreference = 'Stop'
@@ -57,17 +58,21 @@ try {
         'src\Rendering\StarField.cs','src\Rendering\Storm.cs','src\Rendering\GpuScene.cs',
         'src\Rendering\Landscape.cs','src\Rendering\Sky.cs','src\Rendering\Motion.cs'
     )
+    $sources += 'src\App\DesktopEvents.cs','src\App\DesktopShell.cs','src\App\Wallpaper.cs','src\App\SceneDialog.cs','src\Weather\WeatherSettings.cs'
     if ($Test) {
-        $sources += 'tests\Checks.cs','tests\WeatherTests.cs','tests\FishingTests.cs'
+        $sources += 'tests\Checks.cs','tests\RecoveryTests.cs','tests\WeatherTests.cs','tests\FishingTests.cs'
         & $compiler @options /target:exe /out:dist\Checks.exe /main:Bootstrap /define:CHECKS @sources
         if ($LASTEXITCODE) { throw 'Checks did not compile' }
         $flags = @()
+        if ($Recovery) {
+            & .\dist\Checks.exe --recovery
+            if ($LASTEXITCODE) { throw 'Recovery checks failed' }
+        }
         if ($Live) { $flags += '--live' }
         if ($Gpu) { $flags += '--gpu' }
         & .\dist\Checks.exe @flags
         if ($LASTEXITCODE) { throw 'Checks failed' }
     } else {
-        $sources += 'src\App\DesktopShell.cs','src\App\Wallpaper.cs','src\App\SceneDialog.cs','src\Weather\WeatherSettings.cs'
         $out = if ($Stage) { 'dist\stage' } else { 'dist' }
         [void][IO.Directory]::CreateDirectory("$PSScriptRoot\$out")
         & $compiler @options /target:winexe "/out:$out\LakeView.exe" /win32icon:assets\LakeView.ico @sources

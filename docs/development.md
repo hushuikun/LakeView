@@ -26,6 +26,12 @@
 
 运行 `.\dist\LakeView.exe --verify-power` 可在双屏实测电池策略。此模式使用独立的高画质和 24 FPS 上限，禁用遮挡暂停，第 3 至 9 秒模拟电池供电。比较第 4 秒与第 8 秒的绘制帧数。Terminal 屏应保持高画质，其他屏应切换到节能画质和 8 FPS 上限，第 9 秒后恢复。测试不改动系统电源设置、钓鱼进度和 `%LOCALAPPDATA%\LakeView\render.json`。
 
+## 桌面恢复和常驻测试
+
+`.\build.ps1 -Test -Recovery` 在独立的测试进程中挂载壁纸，只向测试窗口发送锁屏、解锁、电源、显示与任务栏事件。测试会暂时改变测试画布的尺寸，模拟宿主不可用、显示器移除和恢复，重复重建 12 次。第 2、6、12 轮回收托管垃圾后记录 GDI、USER、句柄和私有内存。此测试不操作系统电源、真实显示模式或 Explorer 进程。
+
+使用 `Get-Process LakeView` 找到正式进程的 ID，运行 `.\tools\Watch-LakeView.ps1 -ProcessId 1234 -Minutes 480`（将 1234 换成该 ID）。脚本每 30 秒将私有内存、工作集、句柄、GDI、USER、累计 CPU 时间和响应状态写入 `dist/stability-*.csv`。建议在相同的画质和双屏布局下比较预热后的多次采样，单次峰值不能确认泄漏。
+
 ## 重新生成素材
 
 仓库已包含基础素材。仅在修改插画或制作预览时才需要 Python 3、Pillow 和 NumPy。运行下列命令会覆盖对应插画，提交前请检查差异。
