@@ -293,6 +293,40 @@ internal static class Checks
         }
     }
 
+    static void CheckCoverage()
+    {
+        var left=new Rectangle(-1920,132,1920,1080);
+        var right=new Rectangle(0,0,1920,1080);
+        var leftWork=new Rectangle(-1920,132,1920,1008);
+        var rightWork=new Rectangle(0,0,1920,1032);
+        var windows=new System.Collections.Generic.List<DesktopCoverage.Window>();
+        var terminal=new DesktopCoverage.Window(Rectangle.FromLTRB(-1922,121,2,1142),true,"CASCADIA_HOSTING_WINDOW_CLASS");
+        var app=new DesktopCoverage.Window(Rectangle.FromLTRB(-1,-8,1921,1033),true,"App");
+        windows.Add(app);
+        windows.Add(terminal);
+        Check(DesktopCoverage.Evaluate(left,leftWork,windows)==DesktopCoverage.State.Terminal,"unfocused Terminal left");
+        Check(DesktopCoverage.Evaluate(right,rightWork,windows)==DesktopCoverage.State.Covered,"opaque maximized right");
+        windows.Reverse();
+        Check(DesktopCoverage.Evaluate(right,rightWork,windows)==DesktopCoverage.State.Covered,"ignore Terminal frame overhang");
+        windows.Clear();
+        windows.Add(new DesktopCoverage.Window(right,false,"CASCADIA_HOSTING_WINDOW_CLASS"));
+        windows.Add(new DesktopCoverage.Window(left,false,"Game"));
+        Check(DesktopCoverage.Evaluate(left,leftWork,windows)==DesktopCoverage.State.Covered,"fullscreen left");
+        Check(DesktopCoverage.Evaluate(right,rightWork,windows)==DesktopCoverage.State.Terminal,"fullscreen Terminal right");
+        windows.Insert(0,new DesktopCoverage.Window(right,false,"Game"));
+        Check(DesktopCoverage.Evaluate(right,rightWork,windows)==DesktopCoverage.State.Covered,"opaque fullscreen in front");
+        windows.RemoveAt(0);
+        windows[0]=new DesktopCoverage.Window(new Rectangle(-450,200,900,450),false,"CASCADIA_HOSTING_WINDOW_CLASS");
+        Check(DesktopCoverage.Evaluate(left,leftWork,windows)==DesktopCoverage.State.Terminal &&
+            DesktopCoverage.Evaluate(right,rightWork,windows)==DesktopCoverage.State.Terminal,"windowed Terminal spanning displays");
+        windows.Clear();
+        windows.Add(new DesktopCoverage.Window(new Rectangle(0,0,1919,1080),false,"App"));
+        Check(DesktopCoverage.Evaluate(right,rightWork,windows)==DesktopCoverage.State.Visible,"partly covered");
+        windows.Clear();
+        Check(DesktopCoverage.Evaluate(left,leftWork,windows)==DesktopCoverage.State.Visible,"uncovered");
+        Console.WriteLine("PASS: per-display coverage, Terminal, focus, monitor edges and fullscreen");
+    }
+
     internal static int Run(string[] args)
     {
         Storm.SessionSeed=1234;
@@ -300,6 +334,7 @@ internal static class Checks
         if (args.Contains("--reel")) { Reel(); return 0; }
         // Creating the guide form installs a WinForms context. The console suite has no message pump.
         System.Windows.Forms.WindowsFormsSynchronizationContext.AutoInstall=false;
+        CheckCoverage();
         FishingTests.Run();
         System.Threading.SynchronizationContext.SetSynchronizationContext(null);
         if (args.Contains("--gpu"))

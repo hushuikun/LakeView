@@ -30,6 +30,17 @@ internal sealed class View : Form
     internal readonly Motion Animation;
     internal readonly Rectangle Monitor;
     internal int Painted;
+    internal bool Paused { get; private set; }
+    private bool coveredOnce;
+    internal void SetCoverage(DesktopCoverage.State state)
+    {
+        bool covered=state==DesktopCoverage.State.Covered;
+        bool pause=covered && coveredOnce;
+        coveredOnce=covered;
+        if(Paused==pause) return;
+        Paused=pause;
+        if(!Paused) SetSky(sky);
+    }
 
     internal View(IntPtr host, Rectangle monitor, int seed)
     {
@@ -68,12 +79,13 @@ internal sealed class View : Form
     internal async void SetSky(Sky current)
     {
         sky = current;
+        if (Paused) return;
         if (gpu != null) { Invalidate(); return; }
         if (rendering) return;
         rendering = true;
         try
         {
-            while (!IsDisposed)
+            while (!IsDisposed && !Paused)
             {
                 var requested = sky;
                 var size = Monitor.Size;
@@ -96,12 +108,14 @@ internal sealed class View : Form
         time = seconds;
         Animation.Enabled = animals;
         Animation.Update(seconds, sky);
+        if (Paused) return;
         if (gpu != null || old != Animation.Current) Invalidate();
         else Invalidate(Animation.Dirty(ClientSize, sky));
     }
 
     protected override void OnPaintBackground(PaintEventArgs e)
     {
+        if (Paused) return;
         if (gpu != null && sky != null)
         {
             try
@@ -145,6 +159,7 @@ internal sealed class Wallpaper : ApplicationContext
     private readonly NotifyIcon tray = new NotifyIcon();
     private readonly ToolStripMenuItem animals = new ToolStripMenuItem { Tag="tray.animals", Checked = true, CheckOnClick = true };
     private readonly ToolStripMenuItem economy = new ToolStripMenuItem { Tag="tray.economy", CheckOnClick = true };
+    private readonly ToolStripMenuItem autoPause = new ToolStripMenuItem { Tag="tray.autoPause", Checked=true, CheckOnClick=true };
     private readonly ToolStripMenuItem status = new ToolStripMenuItem { Enabled = false };
     private readonly ToolStripMenuItem positions = new ToolStripMenuItem { Enabled = false };
     private readonly Icon icon;
@@ -159,7 +174,8 @@ internal sealed class Wallpaper : ApplicationContext
     private readonly ToolStripMenuItem restore = new ToolStripMenuItem { Tag="tray.reset" };
     private Sky sky;
     private DateTimeOffset lastSky;
-    private double nextCheck;
+    private double nextCheck, nextCoverage;
+    private int verifyPhase=-1;
     private bool closed;
     private readonly List<string> report = new List<string>();
 
@@ -338,6 +354,27 @@ internal sealed class Wallpaper : ApplicationContext
         };
         menu.Items.Add(restore);
         menu.Items.Add(animals);
+        menu.Items.Add(autoPause);
+        autoPause.Checked=!File.Exists(Path.Combine(folder,"keep-rendering"));
+        autoPause.Click+=delegate {
+            string path=Path.Combine(folder,"keep-rendering");
+            try
+            {
+                if(autoPause.Checked) File.Delete(path);
+                else
+                {
+                    Directory.CreateDirectory(folder);
+                    File.WriteAllText(path,"");
+                }
+            }
+            catch(Exception e)
+            {
+                if(!(e is IOException || e is UnauthorizedAccessException)) throw;
+                MessageBox.Show(Ui.S("tray.pauseSaveError"),Ui.S("app.name"));
+            }
+            nextCoverage=0;
+            CheckCoverage(clock.Elapsed.TotalSeconds);
+        };
         menu.Items.Add(economy);
         AddLanguages();
         menu.Items.Add(new ToolStripSeparator());
@@ -442,6 +479,7 @@ internal sealed class Wallpaper : ApplicationContext
     {
         foreach (View v in views) v.Dispose();
         views.Clear();
+        nextCoverage=0;
         foreach (Screen screen in Screen.AllScreens)
         {
             var v = new View(host, screen.Bounds, seeds.Next());
@@ -461,6 +499,24 @@ internal sealed class Wallpaper : ApplicationContext
             hiddenPlant = plant;
             DesktopShell.PlantVisible(plant, false);
         }
+    }
+
+    private void CheckCoverage(double seconds)
+    {
+        // The desktop probe has a live interval between two unpaused samples.
+        int phase=seconds<3 ? 0 : seconds<4 ? 1 : seconds<8 ? 2 : seconds<9 ? 3 : 4;
+        bool enabled=verify ? phase>=1 && phase<=3 : autoPause.Checked;
+        var windows=enabled ? DesktopCoverage.Snapshot() : null;
+        foreach(View v in views)
+        {
+            var state=enabled ? DesktopCoverage.Evaluate(v.Monitor,Screen.GetWorkingArea(v.Monitor),windows)
+                              : DesktopCoverage.State.Visible;
+            v.SetCoverage(state);
+            if(verify && phase!=verifyPhase)
+                report.Add(String.Format("t={0:F2} {1} frames={2} state={3} paused={4}",seconds,v.Monitor,v.Painted,state,v.Paused));
+        }
+        if(verify) verifyPhase=phase;
+        nextCoverage=seconds+.2;
     }
 
     private async void Tick(object sender, EventArgs args)
@@ -484,6 +540,7 @@ internal sealed class Wallpaper : ApplicationContext
         long now=FishingGame.Now;
         game.Advance(now);
         if(revision!=game.Revision || now>=nextFishUi || now<nextFishUi-1000) RefreshFishing(now);
+        if(seconds>=nextCoverage && (autoPause.Checked || verify)) CheckCoverage(seconds);
         bool active = Motion.Falling(sky) || (game.Active && game.Data.Hook!=null);
         foreach (View v in views)
         {
@@ -491,7 +548,8 @@ internal sealed class Wallpaper : ApplicationContext
             v.Step(seconds, animals.Checked);
             if (v.Animation.Current != Motion.Visitor.None) active = true;
         }
-        timer.Interval = economy.Checked ? 125 : active ? 42 : (views.Any(v => v.Accelerated) ? 75 : 160);
+        timer.Interval = views.All(v=>v.Paused) ? 200 : economy.Checked ? 125 : active ? 42 :
+            (views.Any(v => v.Accelerated) ? 75 : 160);
         if (verify && seconds >= 12)
         {
             foreach (View v in views)

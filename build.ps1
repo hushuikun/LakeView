@@ -52,7 +52,7 @@ try {
     $sources = @(
         'src\App\Ui.cs','src\App\BiteAlerts.cs',
         'src\Weather\Cities.cs','src\Weather\ForecastModel.cs','src\Weather\WindowsLocation.cs','src\Weather\WeatherDialog.cs',
-        'src\App\Bootstrap.cs','src\App\SceneOptions.cs','src\Weather\DesktopWeather.cs',
+        'src\App\Bootstrap.cs','src\App\DesktopCoverage.cs','src\App\SceneOptions.cs','src\Weather\DesktopWeather.cs',
         'src\Fishing\Fishing.cs','src\Fishing\FishDialog.cs',
         'src\Rendering\StarField.cs','src\Rendering\Storm.cs','src\Rendering\GpuScene.cs',
         'src\Rendering\Landscape.cs','src\Rendering\Sky.cs','src\Rendering\Motion.cs'

@@ -7,6 +7,8 @@ alert.dismiss	点击关闭 · 不影响鱼获	按一下關閉 · 不影響漁獲
 alert.reel	点击这里立即提竿	按這裡立即提竿	Click here to reel in
 app.view	湖光 · 山水	湖光 · 山水	LakeView · Lakeshore
 tray.animals	随机动物	隨機動物	Wildlife
+tray.autoPause	自动暂停被遮挡的屏幕	自動暫停被遮擋的螢幕	Pause covered displays
+tray.pauseSaveError	无法保存自动暂停设置，本次运行仍然生效。	無法儲存自動暫停設定，本次執行仍然生效。	Could not save your auto-pause preference. It still applies for this session.
 tray.economy	节能模式	節能模式	Power saver
 tray.reset	恢复现实同步	恢復現實同步	Reset scene overrides
 tray.mode	钓鱼模式	釣魚模式	Fishing mode
