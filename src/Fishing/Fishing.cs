@@ -160,6 +160,7 @@ internal sealed class FishingSave
                 case "已恢复上次备份": return Ui.S("log.restored");
                 case "鱼已逃走。已换回免费面团，重新抛竿。": return Ui.S("log.escape");
                 case "浮漂有动静，快提竿！": return Ui.S("log.bite");
+                case "log.recast": return Ui.F("log.recast",Fish.Baits[Bait]);
                 case "log.cast": case "log.restored": case "log.escape": case "log.bite": return Ui.S(Message);
             }
             string key=Message ?? "";
@@ -249,6 +250,12 @@ internal sealed class FishingGame
     }
     void Cast(long now)
     {
+        // Bait is on the line. Stock counts spare portions only, even after a reload.
+        if(Data.Bait!=0)
+        {
+            if(Data.Stock[Data.Bait]>0) Data.Stock[Data.Bait]--;
+            else Data.Bait=0;
+        }
         Data.Hook=null;
         Data.Start=now; Data.Due=now+Water.Wait(random,Data.Tools);
     }
@@ -266,9 +273,7 @@ internal sealed class FishingGame
         if(fresh)
         {
             int bait=Data.Bait;
-            if(bait>0 && Data.Stock[bait]<=0) bait=Data.Bait=0;
             Fish f=Water.Pick(random,bait,Data.Tools);
-            if(bait!=0 && --Data.Stock[bait]==0) Data.Bait=0;
             int mass=f.Min+(int)Math.Round((f.Max-f.Min)*Math.Pow(random.NextDouble(),2.2));
             Data.Hook=new Landing {Id=f.Id,Grams=mass,Place=Water.Label+"  ·  "+Fish.Baits[bait],At=Data.Due};
         }
@@ -322,8 +327,12 @@ internal sealed class FishingGame
     internal bool Equip(int id,long now)
     {
         Advance(now);
-        if(!Active || Data.Hook!=null || id<0 || id>=Fish.Baits.Length || (id!=0 && Data.Stock[id]<1)) return false;
-        Data.Bait=id; Save(); return true;
+        if(!Active || Data.Hook!=null || id<0 || id>=Fish.Baits.Length) return false;
+        if(id==Data.Bait) return true;
+        if(id!=0 && Data.Stock[id]<1) return false;
+        Data.Bait=id;
+        Data.Message="log.recast";
+        Cast(now); Save(); return true;
     }
     internal bool Buy(int id,bool gear,long now)
     {

@@ -128,17 +128,23 @@ internal static class FishingTests
                 Assert(f.VisibleSpecies().Length==30,"no secret silhouettes");
                 int gold=game.Data.Coins;
                 Assert(!game.Buy(2,true,now) && game.Data.Coins==gold,"no overdraft");
-                Assert(game.Buy(3,false,now) && game.Equip(3,now) && game.Data.Stock[3]==5,"buy bait");
+                Assert(game.Buy(3,false,now) && game.Data.Stock[3]==5,"buy bait");
+                long oldDue=game.Data.Due;
+                Assert(game.Equip(3,now+1000) && game.Data.Stock[3]==4 && game.Data.Start==now+1000 &&
+                    game.Data.Due!=oldDue && game.Data.Due>=now+601000,"changing bait casts and consumes one portion");
                 var due=game.Data.Due;
+                Assert(game.Equip(3,now+1200) && !game.Equip(2,now+1500) && game.Data.Stock[3]==4 &&
+                    game.Data.Due==due && game.Data.Start==now+1000,"same or unavailable bait preserves the cast");
                 game.Toggle(now+2000); game.Advance(due+120000);
-                Assert(!game.Enabled && game.Data.Hook==null,"mode off");
+                Assert(!game.Enabled && game.Data.Hook==null && !game.Equip(0,now+3000),"mode off");
                 game.Toggle(now+122000);
-                Assert(game.Enabled && game.Data.Due==due+120000,"resume");
+                Assert(game.Enabled && game.Data.Due==due+120000 && game.Data.Stock[3]==4,"resume");
                 due=game.Data.Due; int events=0;
                 game.Bite+=delegate {events++;};
                 Assert(!game.Lift(due-1),"too early");
                 game.Advance(due);game.Advance(due+100);
-                Assert(events==1 && game.Data.Stock[3]==4 && game.Remaining(due)==600 && game.Countdown(due)=="10:00","single bite and one bait");
+                Assert(events==1 && game.Data.Stock[3]==4 && game.Remaining(due)==600 && game.Countdown(due)=="10:00","single bite without spending more bait");
+                Assert(!game.Equip(0,due+100) && game.Data.Bait==3 && game.Data.Due==due,"cannot replace hooked bait");
                 Shot(game,0,"bite",due+9000);
                 var restored=new FishingGame(file,new Random(5),water,due+300000);
                 restored.Advance(due+300000);
@@ -148,7 +154,7 @@ internal static class FishingTests
                 Assert(game.Countdown(due+60000)=="9:00" && game.Data.Escaped==0,"old deadline is no longer active");
                 Assert(game.Lift(due+599999) && !game.Lift(due+599999),"before cutoff once");
                 var item=game.Data.Last;
-                Assert(game.Data.Count[item.Id]==1 && game.Data.Bag.Count==1,"landing");
+                Assert(game.Data.Count[item.Id]==1 && game.Data.Bag.Count==1 && game.Data.Stock[3]==3,"landing and automatic recast");
                 int coins=game.Data.Coins;
                 Assert(game.Sell(item) && !game.Sell(item) && game.Data.Coins==coins+item.Value && game.Data.Best[item.Id]>0,"sale and permanent record");
                 game.Notifications();
@@ -156,7 +162,7 @@ internal static class FishingTests
                 game.Advance(due);
                 Assert(events==1,"alerts off");
                 game.Toggle(due+1000);game.Toggle(due+599000);
-                Assert(game.Remaining(due+599000)==1 && !game.Lift(due+600000) && game.Data.Escaped==1 && game.Data.Bait==0,"escape at cutoff");
+                Assert(game.Remaining(due+599000)==1 && !game.Lift(due+600000) && game.Data.Escaped==1 && game.Data.Bait==0 && game.Data.Stock[3]==3,"escape at cutoff");
                 due=game.Data.Due;game.Advance(due+86400000);
                 Assert(game.Data.Escaped==2 && game.Data.Due>due+86400000,"resume after long absence");
                 due=game.Data.Due;game.Advance(due);
@@ -168,6 +174,34 @@ internal static class FishingTests
                 var copy=new FishingGame(file,random,water,due+20);
                 Assert(!copy.Enabled && copy.Data.Tools==2 && copy.Data.Bag.Count==1 && copy.Data.Count[30]==1 && !copy.Data.Notify,"saved progress");
             }
+
+            // Use the remaining three portions from the saved game, switching back and forth.
+            long change=game.Data.DisabledAt+1000;
+            game.Toggle(change++);
+            for(int spare=2;spare>=0;spare--)
+            {
+                Assert(game.Equip(3,change) && game.Data.Stock[3]==spare && game.Data.Start==change,"recast with paid bait");
+                change++;
+                if(spare>0) Assert(game.Equip(0,change) && game.Data.Start==change && game.Data.Stock[3]==spare,
+                    "switching to dough recasts without refund");
+                change++;
+            }
+            var resumed=new FishingGame(file,new Random(41),water,change);
+            long bite=resumed.Data.Due;
+            Assert(resumed.Data.Bait==3 && resumed.Data.Stock[3]==0 && bite==game.Data.Due &&
+                resumed.Data.Start==game.Data.Start && resumed.Equip(3,change) && resumed.Data.Due==bite,"last portion survives reload");
+            string language=Ui.Choice;
+            foreach(var code in new[]{"zh-CN","zh-TW","en-US"})
+            {
+                Ui.Select(null,code);
+                resumed.Water=FishingWater.At(null,DateTimeOffset.FromUnixTimeMilliseconds(change),SeasonChoice.Spring,null);
+                Assert(resumed.Data.Status.Contains(Fish.Baits[3]),"localized recast");
+                Shot(resumed,0,"last-"+code,change);
+            }
+            Ui.Select(null,language);
+            resumed.Advance(bite);
+            Assert(resumed.Data.Hook.Place.EndsWith(Fish.Baits[3]) && resumed.Data.Stock[3]==0,"last portion attracts fish");
+            Assert(resumed.Lift(bite+1) && resumed.Data.Bait==0 && resumed.Data.Stock[3]==0,"next cast falls back to dough");
         }
         finally
         {

@@ -97,6 +97,7 @@ tools	碳素长竿|静音线轮|探鱼浮漂	碳纖長竿|靜音捲線器|探魚
 effects	大鱼的咬钩权重提高 60%|下一竿起，平均等待更短|隐藏鱼的咬钩权重翻倍	大魚的上鉤權重提高 60%|下一竿起，平均等待更短|隱藏魚的上鉤權重加倍	Large fish get 60% more weight in the draw|Shorter average waits from the next cast|Doubles the draw weight of hidden fish
 water.sample	本地示意	本機示意	Sample lake
 log.cast	已用免费面团抛竿，关掉窗口也能等鱼。	已用免費麵糰拋竿，關閉視窗也能等魚。	Line cast with dough. You can close the dock.
+log.recast	已换上{0}重新抛竿，等待时间已重置。	已換上{0}重新拋竿，等待時間已重設。	Recast with {0}. Timer restarted.
 log.restored	已恢复上次备份	已還原上次備份	Restored from backup
 log.escape	鱼已逃走。已换回免费面团，重新抛竿。	魚已逃走。已換回免費麵糰，重新拋竿。	Fish escaped. Recast with free dough.
 log.bite	浮漂有动静，快提竿！	浮標有動靜，快提竿！	The float dipped. Reel in!
@@ -119,12 +120,13 @@ fish.background	按真实时间计时，关掉面板后继续垂钓。	依實際
 fish.stats	累计  {0} 尾     /     已收录  {1} 种     /     逃走  {2} 尾	累計  {0} 尾     /     已收錄  {1} 種     /     逃走  {2} 尾	Caught  {0}     /     Species  {1}     /     Escaped  {2}
 fish.reel	提竿   {0}	提竿   {0}	Reel in   {0}
 fish.choose	选择鱼饵	選擇魚餌	Bait
-fish.cost	咬钩消耗 1 份，换饵不重计时	上鉤消耗 1 份，換餌不重設計時	One per bite. Swapping keeps the timer.
+fish.cost	每竿用 1 份，换饵会重抛并重新计时	每竿用 1 份，換餌會重拋並重新計時	1 per cast. Changing bait restarts the timer.
 fish.free	免费 · 无限	免費 · 無限	Free · Unlimited
 fish.left	余 {0} 份	剩 {0} 份	{0} left
+fish.lastBait	最后一份已挂钩	最後一份已掛鉤	Last one on hook
 fish.refill	去商店补货	前往商店補貨	Visit shop
 fish.busy	请先处理这次咬钩	請先處理這次上鉤	Reel in before changing bait.
-fish.dough	鱼饵用完或鱼逃走后，自动换回免费面团。	魚餌用完或魚逃走後，自動換回免費麵糰。	Back to free dough if you run out of bait or the fish escapes.
+fish.dough	若没有余饵或鱼逃走，下一竿自动用免费面团。	若沒有剩餘魚餌或魚逃走，下一竿自動用免費麵糰。	The next cast uses free dough if you run out or a fish escapes.
 fish.alertOn	点击右上角倒计时即可提竿	按右上角的倒數卡片即可提竿	Click the countdown card to reel in.
 fish.alertOff	倒计时已关闭，仍可查看浮漂和托盘	倒數已關閉，仍可查看浮標和系統匣	Alerts off. Watch the float or tray.
 fish.shortcut	咬钩时单击托盘图标，或在此按空格。	上鉤時按一下系統匣圖示，或按空白鍵。	Click the tray icon or press Space here.

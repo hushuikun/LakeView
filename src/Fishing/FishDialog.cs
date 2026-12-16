@@ -247,8 +247,14 @@ internal sealed class FishDialog : Form
             bool selected=d.Bait==id,stock=id==0||d.Stock[id]>0;
             Box(x,y,145,72,selected?Sea:Paper);
             T(Fish.Baits[id],x+10,y+6,119,30,16,selected?White:Ink,true);
-            T(id==0?Ui.S("fish.free"):stock?Ui.F("fish.left",d.Stock[id]):Ui.S("fish.refill"),x+10,y+35,118,25,13,selected?White:Muted);
-            if(selected)T("✓",x+102,y+6,34,27,16,White,true,1);
+            string label=id==0 ? Ui.S("fish.free") : stock ? Ui.F("fish.left",d.Stock[id]) :
+                Ui.S(selected ? "fish.lastBait" : "fish.refill");
+            T(label,x+10,y+35,125,25,13,selected?White:Muted);
+            if(selected)
+            {
+                T("✓",x+117,y+34,22,25,15,White,true,1);
+                continue;
+            }
             Hit(x,y,145,72,delegate{
                 if(!stock) ShowPage(3);
                 else if(!game.Equip(id,FishingGame.Now)) Say(Ui.S("fish.busy"));
@@ -265,7 +271,7 @@ internal sealed class FishDialog : Form
         T(Ui.S("fish.shortcut"),560,363,261,24,13,Muted);
         using(var pen=new Pen(Edge))g.DrawLine(pen,562,402,814,402);
         T(Ui.S("fish.log"),560,410,200,35,16,Ink,true);
-        if(d.Last!=null && !biting)Art(d.Last.Id,611,443,150,true);
+        if(d.Last!=null && !biting && d.Message!="log.recast")Art(d.Last.Id,611,443,150,true);
         else
         {
             using(var p=new Pen(Sea,2)) {g.DrawEllipse(p,630,484,114,14);g.DrawLine(p,687,450,687,490);}
