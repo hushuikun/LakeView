@@ -80,6 +80,51 @@ def plate(i,shape):
     ts=np.linspace(0,1,120)
     upper=[side(t,-1.08) for t in ts]
     lower=[side(t,.9) for t in ts]
+    # The upper and lower lips meet at a small notch. Carry the forehead
+    # and chin into the body along the existing contour's tangent.
+    carp=i in (1,29,30)
+    bottom=carp or i in (12,20,21)
+    rising=i in (4,5,7,8,9,10,13,14,15,16,26,31)
+    long_jaw=shape in (5,6,8,9) or i in (8,13)
+    pike=i==26
+    gape=39 if pike else 31 if long_jaw else 22 if rising or shape==4 else 14
+    if shape in (7,8):gape=16
+    if i in (4,5,10):gape=17
+    lift=-.46 if i==8 else -.28 if rising else .20 if bottom else -.025
+    mx=snout+3
+    my=axis(0)+lift*min(deep,24)+(5.5 if shape==8 else 0)
+    lip=(mx,my)
+    reach=3.7 if bottom else -3.5 if rising else .7
+    thick=min(2.6,deep*.105)
+    if carp:thick=3.2
+    if shape in (7,8):
+        thick=2
+        reach=1.2
+    top=(mx-2.7-min(0,reach),my-thick)
+    chin=(mx-2.6+max(0,reach),my+thick)
+    def profile(edge,tip,sign):
+        end=16 if shape==8 else 24 if pike else 21
+        a,b=edge[end],edge[end+1]
+        slope=(b[1]-a[1])/(b[0]-a[0])
+        dx=a[0]-tip[0]
+        dy=a[1]-tip[1]
+        # Shape the bridge and cheek independently. Eels need a horizontal
+        # brow even when the spine bends steeply down behind the eye.
+        hx=.36 if pike else .08 if shape in (4,7,8) else .19 if sign<0 else .10
+        hy=.10 if pike and sign<0 else .64 if shape in (4,7,8) or sign>0 else .46
+        if pike and sign>0:hx=.18
+        rise=dy*hy
+        if sign<0 and shape==8:rise=-9
+        if sign<0 and shape==7:rise=-6
+        if sign<0 and i in (4,5,13,14):rise=dy*.74
+        def point(u):
+            v=1-u
+            return (tip[0]+dx*(3*v*v*u*hx+3*v*u*u*.62+u**3),
+                    tip[1]+3*v*v*u*rise+3*v*u*u*(dy-.38*dx*slope)+u**3*dy)
+        rim=curve(lip,(tip[0]-2.25,my+sign*.25),tip,8)
+        return rim+[point(j/28) for j in range(1,28)]+edge[end:]
+    upper=profile(upper,top,-1)
+    lower=profile(lower,chin,1)
     tail=axis(1)
     if shape==8:
         p=[side(t,-1.38) for t in ts[36:]]+lower[::-1]
@@ -132,16 +177,21 @@ def plate(i,shape):
             poly([side(t,-1.2),side(t+.066,-1.2),side(t+.023,.6 if j%2 else .25)],(*c,180))
     if i in [7,9,11,16,19,24,32]:
         c=col("e14b6e") if i in [9,24,32] else dark
-        ln([side(t,.06) for t in ts[18:]],(*c,150),deep*.31)
+        # Feather the leading edge into the gill cover.
+        for j in range(18,28):
+            ln([side(ts[j],.06),side(ts[j+1],.06)],(*c,15*(j-17)),deep*.31)
+        ln([side(t,.06) for t in ts[28:]],(*c,150),deep*.31)
     if i in [5,12,13,14,15,21,22,24,25,26,29,30,31,32]:
         for k in range(8 if i==30 else 80 if shape==9 else 34):
             t=rng.uniform(.14,.98)
             a,b=side(t,rng.uniform(-.93,.32))
             r=rng.uniform(1,2.65) if shape==9 else rng.uniform(1.5,7)
             c=light if i in [26,29,31,32] else col('d65825') if i==30 or i==25 and k%3==0 else dark
-            if i==25:dot(a,b,r+1.1,light)
             if i==30:r*=2.9
-            dot(a,b,r,(*c,194),r*rng.uniform(.54,1.15))
+            height=r*rng.uniform(.54,1.15)
+            if t<=.21 and b>=axis(t)-.58*radius(t):continue
+            if i==25:dot(a,b,r+1.1,light)
+            dot(a,b,r,(*c,194),height)
     image.paste(skin,mask=mask)
     draw=ImageDraw.Draw(image)
     ln(upper,dark,1.4);ln(lower,mix(dark,body,.56),.95)
@@ -150,15 +200,56 @@ def plate(i,shape):
         ln(curve(side(g,-.72),side(g+.06,.38),side(g-.066,.79)),dark,1.5)
         ln(curve(side(g-.013,-.58),side(g+.044,.36),side(g-.076,.75)),light,1)
         fin([side(g,.21),side(g+.173,.46),side(g+.127,.79),side(g+.048,.65)])
-    a,b=side(.109 if i!=26 else .17,-.26)
-    r=4.1+deep*.062
-    for dr,c in [(1.3,dark),(0,(236,180,79)),(-1.6,(17,30,37))]:dot(a,b,r+dr,c)
-    dot(a-1.2,b-1.3,1.12,(255,255,239))
-    ln([side(0,-.045),side(.032,.14),side(.105 if shape in [5,6] else .064,.09)],dark,1.5)
-    if shape in [4,7] or i in [1,29,30]:
+    # Let the mouth follow the local axis, including the bend of the eels.
+    corner=(mx+gape,axis(gape/(base-snout))+min(deep*.23,5.5))
+    if bottom:corner=(corner[0],my-1.8)
+    if i==8:corner=(corner[0],corner[1]+1.2)
+    if shape==8:corner=(corner[0],corner[1]+1.8)
+    arc=(mx+gape*.56,my+.64*(corner[1]-my)+(1.5 if bottom else .5 if rising else 1.8))
+    seam=curve(lip,arc,corner)
+    shade=mix(dark,(26,23,21),.5)
+    if shape not in (7,8) and not pike:
+        # Narrow band of reflected light along the lower jaw.
+        jaw=curve((chin[0]+2,chin[1]+1.5),(mx+gape*.55,corner[1]+6),side(.154,.66))
+        ln(jaw,mix(body,light,.73),1.1)
+    ln([(a,b+1.4) for a,b in seam[:-3]],mix(body,light,.74),1.5)
+    ln(seam,shade,1.65 if long_jaw or carp else 1.32)
+    ln(seam[16:],mix(dark,body,.23),.95)
+    if carp or i in (0,2,6,17,18,28):
+        ln(curve(top,(mx+1,my-thick-1.2),(mx+5,my-thick-.4)),mix(body,light,.57),1.34)
+        ln(curve(chin,(mx+3,my+thick+1.8),(mx+6,my+thick+1.3)),mix(dark,body,.68),.95)
+    ln(upper[2:8],mix(body,dark,.56),1.2)
+    ln(lower[2:8],mix(body,dark,.35),1.05)
+    if long_jaw or bottom:
+        a,b=corner
+        ln(curve((a-1.7,b-.3),(a+3,b-.4),(a+2.7,b+2.8)),mix(body,dark,.53),.86)
+    if shape in [4,7] or carp:
+        # Each barbel has its own root and a tapered, swept tip.
         for j in range(3 if shape==4 else 2):
-            a,b=side(.035,.17)
-            ln(curve((a,b),(a-17,b+17),(a+18+j*15,b+24+j*4)),dark,1.15)
+            a,b=seam[5+j*6]
+            length=([11,30,58] if shape==4 else [7,19])[j]
+            drop=([16,29,23] if shape==4 else [13,24])[j]
+            end=(a+length,b+min(deep*.89,drop))
+            whisker=curve((a,b),(a-10+j*5,end[1]-7+j*6),end)
+            ln(whisker[:8],shade,1.45)
+            ln(whisker[7:15],shade,1.0)
+            ln(whisker[14:],shade,.68)
+    eye_t=.17 if pike else .135 if long_jaw else .108
+    if shape in (7,8):eye_t=.094
+    a,b=side(eye_t,-.36 if i not in (4,5) else -.045)
+    r=2.7+deep*.054
+    if shape in (4,7,8):r*=.64
+    if pike:r*=.89
+    nose_x=mx+(a-mx)*.45
+    nose_y=(my+b)*.5-r*.48
+    if shape not in (7,8):
+        dot(nose_x,nose_y+.65,1.34,mix(body,light,.54),.74)
+        dot(nose_x,nose_y,1.14,shade,.66)
+    dot(a,b+.55,r+1.5,mix(body,light,.48))
+    dot(a,b-.25,r+1.12,dark)
+    dot(a,b,r,mix(body,(245,188,89),.67))
+    dot(a,b-.35,r*.72,(15,28,34))
+    dot(a-r*.29,b-r*.42,r*.205,(255,255,239))
     return image.resize((480,234),Image.Resampling.LANCZOS)
 sheet=Image.new('RGBA',(480*3,234*11))
 for i,row in enumerate(records):
