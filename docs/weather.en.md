@@ -1,4 +1,12 @@
-# LakeView · Weather & location
+# LakeView user guide
+
+## Start and choose a language
+
+Run `LakeView.exe` on 64-bit Windows with .NET Framework 4.8. Press **Win + D** to see the lake. Open the tray menu by right-clicking the teal mountain icon. **Exit LakeView** restores the desktop.
+
+Choose **Language / 语言 / 語言** and select **English**, **简体中文**, **繁體中文** or **System default**. LakeView uses English for other system languages. A change takes effect immediately and is remembered. It keeps your city, forecast choice, scene preview and fishing progress. Old catches retain the original spelling of the location.
+
+## Weather and location
 
 Right-click the LakeView tray icon and choose **Weather & location**. Search for a town by its local name or an alias. Select a result, then save. For nearby results, choose **Use Windows location**. This one-time lookup is optional. If Windows denies access, choose **Open location settings** to enable Location services and desktop app access, then return and try again. You can also choose **Search manually**. The desktop app does not save or transmit your device coordinates.
 
@@ -6,7 +14,19 @@ Right-click the LakeView tray icon and choose **Weather & location**. Search for
 
 **Online forecasts.** Check the forecast box and save to connect directly to MET Norway. The service logs your IP and the selected city centre coordinates rounded to two decimals in Norway. Uncheck and save to stop future requests. Clearing your city does not erase existing local forecast caches or catch history.
 
-LakeView interpolates wind, clouds and temperature between hourly forecasts. It uses cached forecasts when available and falls back to a simulated sky offline. Conditions may differ from actual observations. The tray and weather panel support English and both Chinese scripts. Other parts of this preview still use Simplified Chinese.
+LakeView interpolates wind, clouds and temperature between hourly forecasts. It uses cached forecasts when available and falls back to a simulated sky offline. Conditions may differ from actual observations. Forecast requests for the same location are spaced at least three hours apart and respect the provider’s cache lifetime. A fixed weather override pauses requests.
+
+## Customize the view
+
+Choose **Customize scene**. Each setting can follow real conditions independently.
+
+- **Time** — Leave **Live time** checked for the local time in your city. Drag the slider or enter a 24-hour time to hold the sky at that minute of the current day. Clouds, waves and wildlife keep moving.
+- **Weather** — Select clear, cloudy, overcast, fog, rain, thunderstorm or snow. **Auto** uses the current forecast or offline simulation. Lightning is animated without sound.
+- **Season** — Change the local foliage, snow cover and fishing conditions. Seasons leave the astronomical date unchanged.
+
+Changes appear on all displays as you make them. **Save** keeps them. **Cancel** or closing the panel discards the preview. Choose **Reset to live** and save to clear all overrides. **Reset scene overrides** on the tray menu saves that reset immediately.
+
+The tray shows the Sun and Moon’s direction and altitude, plus lunar illumination. The sky uses the selected city and date. A clear night is best for seeing the Milky Way, stars and occasional meteors. The landscape and projection are artistic interpretations. **Power saver** reduces the refresh rate to about eight frames per second. If OpenGL is unavailable, the software renderer simplifies lighting and reflections.
 
 ## Wildlife and fishing
 
@@ -17,5 +37,22 @@ With **Wildlife** enabled, fish sometimes leap from the lake in dry weather. You
 When a fish bites, the rod bends and the float dips and moves sideways. You have **10 minutes** from the bite to reel in. Click the tray icon or the countdown card to reel in. Closing the card leaves the fish on the line until the deadline. The timer keeps running during sleep and full-screen activities.
 
 Enable **Bite alerts** and choose **Test bite alert** for a 12-second preview. When a fish bites, the tray icon turns orange and LakeView displays a countdown card in the upper-right corner of your desktop. If you leave full-screen or presentation mode before the deadline, the card reappears.
+
+## Fishing, catches and the shop
+
+Open **Fishing…** from the tray. You start with 80 coins and unlimited dough. All monitors share a single line and a single save. Leave the dock open or close it while you wait. You can also press **Space** in the fishing panel or choose **Reel in** from the tray when a fish bites.
+
+- **Dock** — The clock shows elapsed time. A cast takes 10 minutes to 10 hours, usually averaging one to two hours. Changing bait or scene settings keeps the current timer. Changing the sky clock does not change real elapsed time.
+- **Fish guide** — Select a silhouette to see preferred waters, seasons, times, weather and bait. Landing a fish reveals its picture. There are 30 ordinary species and three hidden ones that only appear after you catch them. Lake populations are simulated.
+- **Basket** — Select **Sell** and then **Confirm sale** to earn coins. Your collection and personal records stay intact.
+- **Shop** — Each bait pack contains five portions. Select bait at the dock. A bite uses one portion. When you run out or a fish escapes, the line is recast with dough. Matching paid bait multiplies a species’ selection weight by 4.4. The carbon rod increases the selection weight of large fish by 60%, the quiet reel reduces the average wait from the next cast and the float doubles the weight of hidden species. Gear upgrades stack and are permanent. Coins have no cash value.
+
+Turning off **Fishing mode** hides gear, panels and alerts. It pauses a waiting cast. A fish already on the line still has its original deadline. After sleep or exit, real time still counts and at most one missed bite is processed on return.
+
+## Files and support
+
+Settings and saves are in `%LOCALAPPDATA%\LakeView`. The files `language.txt`, `scene.json`, `weather-location.json` and `fishing.json` are independent. The previous fishing save is kept as `fishing.json.bak`. Forecast data lives in `forecast-v2`. The switches `--settings`, `--customize` and `--fish` open the corresponding panel at startup. To force software rendering, set `LAKEVIEW_SOFTWARE=1` before launching.
+
+Astronomy Engine and the HYG star catalogue are covered by the included LICENSE.txt and HYG-NOTICE.txt. See the data notices below for weather and city sources.
 
 [Terms](https://docs.api.met.no/doc/TermsOfService) · [Privacy](https://www.met.no/en/About-us/privacy) · MET Norway and GeoNames data adapted under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See WEATHER-NOTICE.txt and UNICODE-LICENSE.txt.

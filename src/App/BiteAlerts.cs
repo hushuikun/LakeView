@@ -14,7 +14,6 @@ internal sealed class BiteCard : Form
     private readonly float scale;
     private int seconds, duration;
     private bool overClose;
-    private static string T(string cn,string tw,string en) { return WeatherText.T(cn,tw,en); }
 
     internal BiteCard(Icon mark, long due, int remaining, bool test, Action reel)
     {
@@ -32,9 +31,7 @@ internal sealed class BiteCard : Form
         TopMost=true;
         BackColor=Color.FromArgb(15,48,57);
         Cursor=Cursors.Hand;
-        Text=test ? T("湖光 · 测试提醒","湖光 · 測試提醒","LakeView · Test alert") :
-            T("湖光 · 有鱼咬钩","湖光 · 有魚上鉤","LakeView · Fish on");
-        AccessibleName=Text;
+        ApplyLanguage();
         using (var g=CreateGraphics()) scale=g.DpiX/96f;
         ClientSize=new Size(Px(342),Px(94));
         var area=Screen.FromPoint(Cursor.Position).WorkingArea;
@@ -49,6 +46,12 @@ internal sealed class BiteCard : Form
             path.CloseFigure();
             Region=new Region(path);
         }
+    }
+
+    internal void ApplyLanguage()
+    {
+        AccessibleName=Text=Ui.S(Preview ? "alert.previewTitle" : "alert.title");
+        Invalidate();
     }
 
     private int Px(double v) { return (int)Math.Round(scale*v); }
@@ -91,7 +94,7 @@ internal sealed class BiteCard : Form
     private void Label(Graphics g,string text,int x,int y,int width,int height,int size,bool bold,Color color)
     {
         var r=new Rectangle(Px(x),Px(y),Px(width),Px(height));
-        using (var font=new Font(WeatherText.Chinese ? "Microsoft YaHei UI" : "Segoe UI",Px(size),
+        using (var font=new Font(Ui.FontName,Px(size),
             bold ? FontStyle.Bold : FontStyle.Regular,GraphicsUnit.Pixel))
             TextRenderer.DrawText(g,text,font,r,color,TextFormatFlags.VerticalCenter|TextFormatFlags.Left|
                 TextFormatFlags.NoPadding|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine);
@@ -101,10 +104,10 @@ internal sealed class BiteCard : Form
         var g=e.Graphics;
         g.SmoothingMode=SmoothingMode.AntiAlias;
         if (icon!=null) g.DrawIcon(icon,new Rectangle(Px(16),Px(20),Px(42),Px(42)));
-        Label(g,Preview ? T("测试提醒","測試提醒","Test alert") : T("有鱼咬钩！","有魚上鉤！","Fish on!"),
+        Label(g,Preview ? Ui.S("alert.preview") : Ui.S("alert.bite"),
             72,10,164,31,18,true,Color.White);
-        Label(g,Preview ? T("点击关闭 · 不影响鱼获","按一下關閉 · 不影響漁獲","Click to close · No catch affected") :
-            T("点击这里立即提竿","按這裡立即提竿","Click here to reel in"),
+        Label(g,Preview ? Ui.S("alert.dismiss") :
+            Ui.S("alert.reel"),
             72,42,250,26,14,false,Color.FromArgb(182,234,221));
         Label(g,FishingGame.Clock(seconds),234,10,68,31,18,true,Color.FromArgb(255,219,148));
         Label(g,"×",313,5,24,30,20,false,overClose ? Color.White : Color.FromArgb(176,198,205));
@@ -208,6 +211,8 @@ internal sealed class BiteAlerts : IDisposable
         }
         else card.UpdateTime(seconds);
     }
+
+    internal void ApplyLanguage() { if(card!=null) card.ApplyLanguage(); }
 
     public void Dispose()
     {

@@ -51,6 +51,12 @@ python tools/storm-preview.py
 
 星表转换只需要 Python 标准库。按 [HYG 数据说明](../vendor/HYG-NOTICE.txt) 取得原始 4.0 压缩表后，运行 `python tools/catalog.py dist/hygdata_v40.csv.gz`。工具会重写 `vendor/HYG.bin`。
 
+## 界面语言
+
+`assets/ui.tsv` 随应用与测试程序一起嵌入。每行四列，使用制表符分隔键名、简中、繁中和英文。组内项目用 `|` 分隔，保留鱼种、天气、季节和商店物品的编号顺序。换行和末尾空格分别写作 `\n` 和 `\s`。使用 `Ui.S` 获取文案、`Ui.F` 填入参数、`Ui.Group` 读取列表。应在显示时读取，避免把翻译缓存为固定的界面文字。
+
+语言偏好与城市、钓鱼存档分开。旧鱼获的地名和时间保持原样，显示时转换可识别的环境描述。新增语言相关交互时，检查 `Wallpaper.AddLanguages` 刷新已打开面板的流程。运行 `.\test-tray.ps1` 验证切换时保留城市选择、同步勾选、预览、鱼获和提竿期限。截图见 `dist/scene-en-US.png`、`dist/fishing-zh-TW-1.png` 等。语言测试使用隔离数据。
+
 ## 城市与天气
 
 构建引用系统 Windows Runtime 元数据 `Windows.Devices.winmd`、`Windows.Foundation.winmd`。在 Windows x64 上运行 64 位 PowerShell。运行定位需用户主动点击并获得系统授权。离线回归不会请求设备位置。

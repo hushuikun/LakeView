@@ -33,7 +33,7 @@ internal sealed class FishDialog : Form
     internal FishDialog(FishingGame value,Action reel)
     {
         game=value; lift=reel;
-        Text="湖光 · 湖畔垂钓";
+        Text=Ui.S("fish.title");
         FormBorderStyle=FormBorderStyle.FixedSingle; MaximizeBox=false;
         StartPosition=FormStartPosition.CenterScreen; AutoScaleMode=AutoScaleMode.None;
         BackColor=Paper; DoubleBuffered=true; KeyPreview=true;
@@ -49,6 +49,12 @@ internal sealed class FishDialog : Form
     {
         if(disposing) { if(plates!=null)plates.Dispose(); if(banner!=null)banner.Dispose(); }
         base.Dispose(disposing);
+    }
+    internal void ApplyLanguage()
+    {
+        Text=Ui.S("fish.title");
+        until=0;
+        Invalidate();
     }
     internal void ShowPage(int target)
     {
@@ -103,12 +109,12 @@ internal sealed class FishDialog : Form
         using(var path=Curve(new Rectangle(x,y,w,h),r))
         using(var brush=new SolidBrush(c)) g.FillPath(brush,path);
     }
-    void T(string s,int x,int y,int w,int h,float size,Color c,bool bold=false,int align=0)
+    void T(string s,int x,int y,int w,int h,float size,Color c,bool bold=false,int align=0,bool wrap=false)
     {
-        using(var f=new Font("Microsoft YaHei UI",size,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
+        using(var f=new Font(Ui.FontName,size,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
         using(var brush=new SolidBrush(c))
         using(var sf=new StringFormat {Alignment=(StringAlignment)align,LineAlignment=StringAlignment.Center,
-            Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})
+            Trimming=StringTrimming.EllipsisCharacter,FormatFlags=wrap ? 0 : StringFormatFlags.NoWrap})
             g.DrawString(s??"",f,brush,new RectangleF(x,y,w,h),sf);
     }
     void Hit(int x,int y,int w,int h,Action fn)
@@ -152,9 +158,9 @@ internal sealed class FishDialog : Form
     }
     void Paging()
     {
-        ButtonAt("上一页",616,87,72,page>0?(Action)(()=>Turn(-1)):null);
+        ButtonAt(Ui.S("fish.prev"),616,87,72,page>0?(Action)(()=>Turn(-1)):null);
         T((page+1)+" / "+Pages,688,87,76,34,14,Ink,true,1);
-        ButtonAt("下一页",764,87,72,page+1<Pages?(Action)(()=>Turn(1)):null);
+        ButtonAt(Ui.S("fish.next"),764,87,72,page+1<Pages?(Action)(()=>Turn(1)):null);
     }
     internal void Redraw() {if(Visible && WindowState!=FormWindowState.Minimized) Invalidate();}
     protected override void OnPaint(PaintEventArgs e)
@@ -178,8 +184,8 @@ internal sealed class FishDialog : Form
             g.DrawArc(p,29,14,37,37,184,172);
             for(int i=0;i<3;i++)g.DrawBezier(p,30+i*3,35+i*6,41,27+i*6,53,44+i*6,65-i*3,34+i*6);
         }
-        T("湖畔垂钓",77,0,140,66,21,Ink,true);
-        string[] names={"钓台","鱼类图鉴","鱼篓","商店"};
+        T(Ui.S("fish.brand"),77,0,140,66,21,Ink,true);
+        string[] names=Ui.Group("fish.tabs");
         for(int j=0;j<4;j++)
         {
             int id=j,x=226+j*100;
@@ -190,13 +196,13 @@ internal sealed class FishDialog : Form
         if(d.Hook!=null)
         {
             Box(660,12,176,44,C(0xad471d));
-            T("提竿   "+game.Countdown(now)+"  ·  空格",660,12,176,44,16,White,true,1);
+            T(Ui.F("fish.reelKey",game.Countdown(now)),660,12,176,44,16,White,true,1);
             Hit(660,12,176,44,lift);
         }
         else
         {
             Box(688,16,148,36,C(0xfcf0d5),18);
-            T(d.Coins+"   湖币",688,16,148,36,16,Gold,true,1);
+            T(Ui.F("fish.coins",d.Coins),688,16,148,36,16,Gold,true,1);
         }
         if(tab==0) Home();
         if(tab==1) Atlas();
@@ -223,57 +229,57 @@ internal sealed class FishDialog : Form
         T(game.Water.Label,52,104,702,28,15,White,true);
         var elapsed=TimeSpan.FromMilliseconds(Math.Max(0,now-d.Start));
         string stamp=((int)elapsed.TotalHours).ToString("00")+elapsed.ToString(@"\:mm\:ss");
-        T(biting?"鱼咬钩了！":"静候咬钩   "+stamp,51,139,490,49,30,White,true);
-        T(biting?"十分钟内提竿，超时鱼会逃走。":"按真实时间计时，关掉面板后继续垂钓。",53,190,520,27,15,White);
-        T("累计  "+d.Count.Sum()+" 尾     /     已收录  "+d.Count.Count(n=>n>0)+" 种     /     逃走  "+d.Escaped+" 尾",53,225,520,25,14,White);
+        T(biting?Ui.S("fish.bite"):Ui.F("fish.wait",stamp),51,139,490,49,30,White,true);
+        T(Ui.S(biting?"fish.limit":"fish.background"),53,190,520,27,15,White);
+        T(Ui.F("fish.stats",d.Count.Sum(),d.Count.Count(n=>n>0),d.Escaped),53,225,520,25,14,White);
         if(biting)
         {
             Box(602,138,202,66,C(0xb34821),13);
-            T("提竿   "+game.Countdown(now),602,138,202,66,22,White,true,1);
+            T(Ui.F("fish.reel",game.Countdown(now)),602,138,202,66,22,White,true,1);
             Hit(602,138,202,66,lift);
         }
         Box(28,289,495,303,White,14);
-        T("选择鱼饵",48,302,144,35,18,Ink,true);
-        T("咬钩消耗 1 份，换饵不重计时",188,302,315,35,13,Muted,false,2);
+        T(Ui.S("fish.choose"),48,302,144,35,18,Ink,true);
+        T(Ui.S("fish.cost"),188,302,315,35,13,Muted,false,2);
         for(int j=0;j<6;j++)
         {
             int id=j,x=48+j%3*154,y=350+j/3*83;
             bool selected=d.Bait==id,stock=id==0||d.Stock[id]>0;
             Box(x,y,145,72,selected?Sea:Paper);
             T(Fish.Baits[id],x+10,y+6,119,30,16,selected?White:Ink,true);
-            T(id==0?"免费 · 无限":stock?"余 "+d.Stock[id]+" 份":"去商店补货",x+10,y+35,118,25,13,selected?White:Muted);
+            T(id==0?Ui.S("fish.free"):stock?Ui.F("fish.left",d.Stock[id]):Ui.S("fish.refill"),x+10,y+35,118,25,13,selected?White:Muted);
             if(selected)T("✓",x+102,y+6,34,27,16,White,true,1);
             Hit(x,y,145,72,delegate{
                 if(!stock) ShowPage(3);
-                else if(!game.Equip(id,FishingGame.Now)) Say("请先处理这次咬钩");
+                else if(!game.Equip(id,FishingGame.Now)) Say(Ui.S("fish.busy"));
             });
         }
         T(Fish.Baits[d.Bait]+"  ·  "+Fish.Lures[d.Bait],48,518,452,28,14,Sea,true);
-        T("鱼饵用完或鱼逃走后，自动换回免费面团。",48,549,455,25,13,Muted);
+        T(Ui.S("fish.dough"),48,549,455,25,13,Muted);
         Box(541,289,295,303,White,14);
-        T("上鱼提醒",560,303,145,34,17,Ink,true);
+        T(Ui.S("alert.switch"),560,303,145,34,17,Ink,true);
         Box(760,307,52,26,d.Notify?Sea:C(0x94aaa8),13);
         g.FillEllipse(Brushes.White,d.Notify?789:763,310,20,20);
         Hit(559,301,255,38,game.Notifications);
-        T(d.Notify?"点击右上角倒计时即可提竿":"倒计时已关闭，仍可查看浮漂和托盘",560,338,257,24,13,Muted);
-        T("咬钩时单击托盘图标，或在此按空格。",560,363,261,24,13,Muted);
+        T(Ui.S(d.Notify?"fish.alertOn":"fish.alertOff"),560,338,257,24,13,Muted);
+        T(Ui.S("fish.shortcut"),560,363,261,24,13,Muted);
         using(var pen=new Pen(Edge))g.DrawLine(pen,562,402,814,402);
-        T("垂钓记录",560,410,200,35,16,Ink,true);
+        T(Ui.S("fish.log"),560,410,200,35,16,Ink,true);
         if(d.Last!=null && !biting)Art(d.Last.Id,611,443,150,true);
         else
         {
             using(var p=new Pen(Sea,2)) {g.DrawEllipse(p,630,484,114,14);g.DrawLine(p,687,450,687,490);}
             using(var b=new SolidBrush(C(0xe3743d)))g.FillEllipse(b,681,472,12,18);
         }
-        T(d.Message,547,514,283,27,13,Sea,true,1);
-        ButtonAt("查看鱼篓   "+d.Bag.Count+" 尾",560,545,255,()=>ShowPage(2));
+        T(d.Status,548,503,281,40,13,Sea,true,1,true);
+        ButtonAt(Ui.F("fish.toBasket",d.Bag.Count),560,545,255,()=>ShowPage(2));
     }
     void Atlas()
     {
         int[] ids=VisibleSpecies();
         var d=game.Data;
-        T("鱼类图鉴",28,81,138,44,21,Ink,true);
-        T("已收录  "+ids.Count(i=>d.Count[i]>0)+" / "+ids.Length+"     ·     选择剪影查看偏好",153,84,449,41,14,Muted);
+        T(Ui.Group("fish.tabs")[1],28,81,138,44,21,Ink,true);
+        T(Ui.F("guide.count",ids.Count(i=>d.Count[i]>0),ids.Length),153,84,449,41,14,Muted);
         Paging();
         for(int j=0;j<15 && page*15+j<ids.Length;j++)
         {
@@ -281,32 +287,32 @@ internal sealed class FishDialog : Form
             bool known=d.Count[id]>0;
             Box(x,y,152,109,slot==selection?Soft:White);
             Art(id,x+9,y+5,134,known);
-            T(known?Fish.All[id].Name:"未发现",x,y+70,152,28,14,known?(id>=Fish.Common?Gold:Ink):Muted,true,1);
+            T(known?Fish.All[id].Name:Ui.S("guide.unknown"),x,y+67,152,40,Ui.Chinese?14:13,known?(id>=Fish.Common?Gold:Ink):Muted,true,1,true);
             if(slot==selection) using(var path=Curve(new Rectangle(x,y,152,109),10))
                 using(var p=new Pen(Sea,2))g.DrawPath(p,path);
             Hit(x,y,152,109,()=>selection=slot);
         }
         int choice=ids[selection];var f=Fish.All[choice];
         Box(28,502,808,90,Ink,12);
-        T(d.Count[choice]==0?"发现线索   ·   "+(selection+1).ToString("00"):
-            (f.Secret?"珍藏   ·   ":"")+f.Name+"     /     "+d.Count[choice]+" 尾     /     最重 "+Fish.Mass(d.Best[choice]),
+        T(d.Count[choice]==0?Ui.F("guide.clue",(selection+1).ToString("00")):
+            (f.Secret?Ui.S("guide.secret")+"   ·   ":"")+Ui.F("guide.best",f.Name,d.Count[choice],Fish.Mass(d.Best[choice])),
             48,511,760,32,16,White,true);
-        T("偏好     "+f.Hint,48,547,764,28,14,C(0xb9ddd3));
+        T(Ui.F("guide.hint",f.Hint),48,543,764,43,14,C(0xb9ddd3),false,0,true);
     }
     void Basket()
     {
         var bag=game.Data.Bag;
         page=Math.Min(page,Pages-1);
-        T("鱼篓",28,81,80,44,21,Ink,true);
-        T(bag.Count+" 尾   ·   可售 "+bag.Sum(v=>v.Value)+" 湖币    ·    售出后保留图鉴和纪录",110,84,490,41,14,Muted);
+        T(Ui.Group("fish.tabs")[2],28,81,80,44,21,Ink,true);
+        T(Ui.F("basket.count",bag.Count,bag.Sum(v=>v.Value)),110,84,490,41,14,Muted);
         Paging();
         if(bag.Count==0)
         {
             Box(28,138,808,450,White,16);
             Art(0,335,227,194,false);
-            T("鱼篓还是空的",90,338,684,37,20,Ink,true,1);
-            T("上鱼时，单击托盘图标或在面板按空格提竿。",90,380,684,36,15,Muted,false,1);
-            ButtonAt("回到钓台",358,436,148,()=>ShowPage(0),true);
+            T(Ui.S("basket.empty"),90,338,684,37,20,Ink,true,1);
+            T(Ui.S("basket.help"),90,380,684,36,15,Muted,false,1);
+            ButtonAt(Ui.S("basket.back"),358,436,148,()=>ShowPage(0),true);
         }
         for(int j=0;j<4 && page*4+j<bag.Count;j++)
         {
@@ -315,11 +321,11 @@ internal sealed class FishDialog : Form
             Box(28,y,808,104,White);
             Art(c.Id,44,y+11,160,true);
             T(c.Species.Name+"   ·   "+Fish.Mass(c.Grams),219,y+11,378,30,17,Ink,true);
-            T(c.Place,219,y+42,449,26,14,Muted);
-            T(DateTimeOffset.FromUnixTimeMilliseconds(c.At).ToLocalTime().ToString("yyyy.MM.dd   HH:mm")+"  捕获",219,y+69,411,22,12,Muted);
-            ButtonAt(confirm==c?"确认售出":"卖出  +"+c.Value,674,y+35,140,delegate{
+            T(c.DisplayPlace,219,y+39,449,38,13,Muted,false,0,true);
+            T(Ui.F("basket.time",DateTimeOffset.FromUnixTimeMilliseconds(c.At).ToLocalTime().ToString("yyyy.MM.dd   HH:mm")),219,y+77,411,22,12,Muted);
+            ButtonAt(confirm==c?Ui.S("basket.confirm"):Ui.F("basket.sell",c.Value),674,y+35,140,delegate{
                 if(confirm!=c) {confirm=c;return;}
-                if(game.Sell(c)) Say("已售出 "+c.Species.Name+"，获得 "+c.Value+" 湖币");
+                if(game.Sell(c)) Say(Ui.F("basket.sold",c.Species.Name,c.Value));
                 confirm=null;
             },confirm==c);
         }
@@ -327,35 +333,35 @@ internal sealed class FishDialog : Form
     void Store()
     {
         var d=game.Data;
-        T("湖畔商店",28,81,138,44,21,Ink,true);
-        T("用卖鱼赚来的湖币购买补给和装备。",166,84,600,41,14,Muted);
+        T(Ui.S("shop.title"),28,81,138,44,21,Ink,true);
+        T(Ui.S("shop.hint"),166,84,600,41,14,Muted);
         Box(28,137,407,455,White,14);Box(451,137,385,455,White,14);
-        T("鱼饵补给",48,151,200,30,17,Ink,true);
-        T("每包 5 份",269,151,144,30,14,Muted,false,2);
+        T(Ui.S("shop.bait"),48,151,200,30,17,Ink,true);
+        T(Ui.S("shop.pack"),269,151,144,30,14,Muted,false,2);
         for(int j=1;j<Fish.Baits.Length;j++)
         {
             int id=j,y=195+(j-1)*74,price=Fish.Costs[id];
             T(Fish.Baits[j]+"    × "+d.Stock[j],48,y,220,28,16,Sea,true);
             T(Fish.Lures[j],48,y+30,220,24,13,Muted);
-            ButtonAt(price+" 湖币 / 包",289,y+10,124,d.Coins<price?null:(Action)delegate{
-                if(game.Buy(id,false,FishingGame.Now)) Say(Fish.Baits[id]+" +5 份，回到钓台即可换饵");
+            ButtonAt(Ui.F("shop.price",price),289,y+10,124,d.Coins<price?null:(Action)delegate{
+                if(game.Buy(id,false,FishingGame.Now)) Say(Ui.F("shop.bought",Fish.Baits[id]));
             });
         }
-        T("购买后在钓台选择要使用的鱼饵。",48,554,364,22,13,Muted);
-        T("渔具升级",472,151,216,30,17,Ink,true);
-        T("永久生效",677,151,139,30,14,Muted,false,2);
+        T(Ui.S("shop.select"),48,554,364,22,13,Muted);
+        T(Ui.S("shop.gear"),472,151,216,30,17,Ink,true);
+        T(Ui.S("shop.permanent"),677,151,139,30,14,Muted,false,2);
         for(int j=0;j<Fish.Tools.Length;j++)
         {
             int id=j,y=193+j*122,price=Fish.Prices[j];
             bool owned=(d.Tools&(1<<j))!=0;
             Box(470,y,347,109,Paper);
             T(Fish.Tools[id],485,y+12,178,34,17,Ink,true);
-            T(Fish.Effects[id],485,y+55,313,34,14,Muted);
-            ButtonAt(owned?"已装备":price+" 湖币",683,y+12,119,
+            T(Fish.Effects[id],485,y+51,313,48,14,Muted,false,0,true);
+            ButtonAt(owned?Ui.S("shop.equipped"):Ui.F("fish.coins",price),683,y+12,119,
                 owned||d.Coins<price?null:(Action)delegate{
-                    if(game.Buy(id,true,FishingGame.Now)) Say("已装备"+Fish.Tools[id]);
+                    if(game.Buy(id,true,FishingGame.Now)) Say(Ui.F("shop.equip",Fish.Tools[id]));
                 },!owned&&d.Coins>=price);
         }
-        T("每件限购一次，效果可以叠加。",472,554,344,22,13,Muted);
+        T(Ui.S("shop.stack"),472,554,344,22,13,Muted);
     }
 }

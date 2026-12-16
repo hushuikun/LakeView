@@ -55,17 +55,17 @@ internal static class TrayTests
         ok &= Inspect<SceneDialog>("restore-hidden");
         Action<string> click = text => dialog.Controls.OfType<Button>().Single(b => b.Text == text).PerformClick();
         dialog.Controls.OfType<TrackBar>().Single().Value = 1083;
-        click("雷雨");
-        click("秋");
+        click(SceneOptions.WeatherNames[6]);
+        click(SceneOptions.SeasonNames[3]);
         ok &= value.Minute == 1083 && value.Weather == WeatherChoice.Thunder && value.Season == SeasonChoice.Autumn;
-        click("取消");
+        click(Ui.S("scene.cancel"));
         ok &= value.Automatic && dialog.IsDisposed;
         item.PerformClick();
         ok &= Inspect<SceneDialog>("reopen");
         dialog.Controls.OfType<DateTimePicker>().Single().Value = DateTime.Today.AddMinutes(425);
-        click("下雪");
-        click("冬");
-        click("保存");
+        click(SceneOptions.WeatherNames[7]);
+        click(SceneOptions.SeasonNames[4]);
+        click(Ui.S("scene.save"));
         ok &= saved.Minute == 425 && saved.Season == SeasonChoice.Winter && saved.Weather == WeatherChoice.Snow;
         item.PerformClick();
         ok &= dialog.Controls.OfType<TrackBar>().Single().Value == 425;
@@ -74,7 +74,7 @@ internal static class TrayTests
             dialog.DrawToBitmap(image, new Rectangle(Point.Empty, dialog.Size));
             image.Save(Path.Combine(Application.StartupPath, "scene-dialog.png"));
         }
-        click("全部跟随现实");
+        click(Ui.S("scene.reset"));
         ok &= value.Automatic;
         dialog.Close();
         ok &= value == saved && !saved.Automatic;
@@ -135,6 +135,82 @@ internal static class TrayTests
         }
     }
 
+    private static int LanguageTest(DesktopWeather weather)
+    {
+        long now=FishingGame.Now;
+        var city=Cities.Find(1815577);
+        var game=new FishingGame(null,new Random(38),FishingWater.At(city,DateTimeOffset.Now,SeasonChoice.Summer,null),now);
+        var original=new SceneOptions();
+        var choice=original;
+        using(var scene=new SceneDialog(weather,original,x=>choice=x,x=>true))
+        using(var form=new WeatherDialog(weather))
+        using(var fish=new FishDialog(game,delegate{}))
+        {
+            WeatherSettings.Present(scene);
+            var slider=scene.Controls.OfType<TrackBar>().Single();
+            slider.Value=1023;
+            WeatherSettings.Present(form);
+            var query=form.Controls.OfType<TextBox>().Single();
+            var results=form.Controls.OfType<ListBox>().Single();
+            query.Text="Changsha";
+            results.Items.Add(city);
+            results.SelectedIndex=0;
+            var consent=form.Controls.OfType<CheckBox>().Single();
+            consent.Checked=true;
+            WeatherSettings.Present(fish);
+            game.Data.Coins=392;
+            for(int i=0;i<30;i++)
+            {
+                var row=new Landing {Id=i,Grams=1430,At=now,Place="Changsha  ·  温水湖  ·  夏季  ·  17:03  ·  多云  ·  小鱼虾"};
+                game.Data.Bag.Add(row);
+                game.Data.Count[i]=1;
+                game.Data.Best[i]=row.Grams;
+                game.Data.Last=row;
+            }
+            game.Data.Message="图鉴点亮  ·  镜鲤  1.43 kg";
+            string[] title={"湖光 · 湖畔垂钓","湖光 · 湖畔垂釣","LakeView · Lakeside fishing"};
+            string[] names={"长沙市","長沙市","Changsha"};
+            long due=game.Data.Due;
+            foreach(var code in new[]{"zh-CN","zh-TW","en-US"})
+            {
+                Ui.Select(null,code);
+                form.ApplyLanguage();
+                scene.ApplyLanguage();
+                fish.ApplyLanguage();
+                game.Water=FishingWater.At(city,new DateTimeOffset(2026,8,1,17,3,0,TimeSpan.Zero),SeasonChoice.Summer,null);
+                Application.DoEvents();
+                Require(city.name==names[Ui.Column] && results.SelectedIndex==0 && query.Text=="Changsha" && consent.Checked,"preserve selection");
+                Require(choice.Minute==1023 && slider.Value==1023 && !scene.Controls.OfType<CheckBox>().Single().Checked,"preserve scene");
+                Require(fish.Text==title[Ui.Column] && game.Data.Due==due && game.Data.Coins==392 && game.Data.Bag.Count==30,"preserve progress");
+                Require(game.Data.Status.Contains(Fish.All[29].Name) && game.Data.Last.DisplayPlace.Contains(Fish.Baits[3]),"legacy catch translation");
+                foreach(var control in form.Controls.OfType<Button>().Concat(scene.Controls.OfType<Button>()))
+                    Require(TextRenderer.MeasureText(control.Text,control.Font).Width<=control.Width-5,"button width "+control.Text);
+                Snapshot(form,"weather-live-"+code);
+                Snapshot(scene,"scene-"+code);
+                for(int tab=0;tab<4;tab++)
+                {
+                    fish.ShowPage(tab);
+                    Snapshot(fish,"fishing-"+code+"-"+tab);
+                }
+                Console.WriteLine("PASS: live language "+code+" with pending query, consent, scene and catch history");
+            }
+            game.Data.Due=now-120000;
+            game.Advance(now);
+            var hook=game.Data.Hook;
+            foreach(var code in new[]{"en-US","zh-TW","zh-CN"})
+            {
+                Ui.Select(null,code);
+                city.ApplyLanguage();
+                game.Water=FishingWater.At(city,DateTimeOffset.Now,SeasonChoice.Summer,null);
+                fish.ApplyLanguage();
+                fish.ShowPage(0);
+                Snapshot(fish,"bite-"+code);
+                Require(hook!=null && hook==game.Data.Hook && game.Countdown(now)=="8:00","hook state survives language change");
+            }
+        }
+        return 0;
+    }
+
     private static int PermissionTest(DesktopWeather weather)
     {
         int prompted=0,opened=0,attempts=0;
@@ -187,6 +263,13 @@ internal static class TrayTests
             long scheduled=game.Data.Due;
             alerts.Test(now); Application.DoEvents();
             Require(current()!=null && current().Preview && current().Visible,"preview");
+            var testCard=current();
+            string savedLanguage=Ui.Choice;
+            Ui.Select(null,Ui.Chinese ? "en-US" : "zh-TW");
+            alerts.ApplyLanguage();
+            Require(current()==testCard && current().Text==Ui.S("alert.previewTitle"),"localize the existing preview");
+            Ui.Select(null,savedLanguage);
+            alerts.ApplyLanguage();
             CheckCard(current(),before);
             click(current());
             Require(!alerts.Testing && current()==null && scheduled==game.Data.Due && caught==0,"preview isolated");
@@ -246,6 +329,7 @@ internal static class TrayTests
             using (var menu = new ContextMenuStrip())
             using (var controller = new WeatherSettings(weather, SystemIcons.Application))
             {
+                if(args.Length>0 && args[0]=="language")return LanguageTest(weather);
                 if(args.Length>0 && args[0]=="alert")return AlertTest();
                 if(args.Length>0 && args[0]=="permission")return PermissionTest(weather);
                 if(args.Length>0 && args[0]=="fish")return FishTest(menu);

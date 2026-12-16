@@ -41,6 +41,11 @@ internal sealed class WeatherSettings : IDisposable
         settings.Activate();
     }
 
+    internal void ApplyLanguage()
+    {
+        if(settings!=null && !settings.IsDisposed) settings.ApplyLanguage();
+    }
+
     public void Dispose()
     {
         if (settings != null) settings.Dispose();

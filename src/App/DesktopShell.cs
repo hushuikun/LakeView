@@ -93,11 +93,11 @@ internal static class DesktopShell
 
     internal static void Attach(Form window, IntPtr shellView)
     {
-        if (shellView == IntPtr.Zero) throw new InvalidOperationException("找不到 Windows 桌面。请确认资源管理器正在运行后重试。");
+        if (shellView == IntPtr.Zero) throw new InvalidOperationException(Ui.S("app.noDesktop"));
         IntPtr handle = window.Handle;
         SetWindowLong(handle, StyleIndex, (GetWindowLong(handle, StyleIndex) & ~Popup) | Child);
         SetParent(handle, shellView);
-        if (GetParent(handle) != shellView) throw new Win32Exception("无法把湖光挂到当前 Windows 桌面。");
+        if (GetParent(handle) != shellView) throw new Win32Exception(Ui.S("app.attachError"));
 
     }
 
@@ -111,7 +111,7 @@ internal static class DesktopShell
         Point origin = bounds.Location;
         ScreenToClient(host, ref origin);
         if (!SetWindowPos(window.Handle, Top, origin.X, origin.Y, bounds.Width, bounds.Height, NoActivate))
-            throw new Win32Exception("无法调整湖光的桌面尺寸。");
+            throw new Win32Exception(Ui.S("app.sizeError"));
     }
 
     internal static bool Matches(Form window, IntPtr host, Rectangle bounds)

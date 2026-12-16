@@ -27,8 +27,64 @@ internal static class FishingTests
             b.Save("dist/fish-"+name+".png",ImageFormat.Png);
         }
     }
+    static void Languages()
+    {
+        var initial=Ui.Choice;
+        string dir=Path.GetFullPath("dist/diagnostics/"+Guid.NewGuid().ToString("N"));
+        string path=Path.Combine(dir,"language.txt");
+        try
+        {
+            foreach(var code in Ui.Codes)
+            {
+                Assert(Ui.Select(dir,code),"write language");
+                Ui.Select(null,"auto");
+                Ui.Load(dir);
+                Assert(Ui.Choice==code && Ui.Group("species").Length==33 &&
+                    Fish.All.Select(f=>f.Name).Distinct().Count()==33,"language and species");
+                Assert(Fish.Baits.Length==Fish.Costs.Length && Fish.Lures.Length==Fish.Baits.Length &&
+                    Fish.Tools.Length==Fish.Prices.Length && Fish.Effects.Length==Fish.Tools.Length,"inventory translations");
+                Assert(Fish.All.All(f=>f.Hint.Contains(Fish.Baits[f.Bait])),"species hints");
+                Assert(!Ui.Select(dir,"unknown") && Ui.Choice==code,"invalid selection");
+            }
+            Ui.Select(dir,"zh-CN");
+            string file=Path.Combine(dir,"fishing.json");
+            var water=Water(28,113,7,4,0);
+            var original=new FishingGame(file,new Random(12),water,FishingGame.Now);
+            original.Advance(original.Data.Due);
+            Assert(original.Lift(original.Data.Due+1),"sample landing");
+            long due=original.Data.Due;
+            original.Advance(due);
+            string before=File.ReadAllText(file);
+            foreach(string language in new[]{"en-US","zh-TW","zh-CN"})
+            {
+                Ui.Select(dir,language);
+                Ui.Load(dir);
+                var copy=new FishingGame(file,new Random(8),water,due+90000);
+                copy.Advance(due+90000);
+                Assert(copy.Countdown(due+90000)=="8:30" && copy.Data.Hook.Id==original.Data.Hook.Id &&
+                    copy.Data.Last.Id==original.Data.Last.Id && copy.Data.Bag.Count==1 &&
+                    copy.Data.Bag[0].DisplayPlace.Contains(Fish.Baits[0]) && copy.Data.Status==Ui.S("log.bite") &&
+                    File.ReadAllText(file)==before,"reload with a bite in another language");
+            }
+            File.WriteAllText(path,"unknown");
+            Ui.Load(dir);
+            Assert(Ui.Choice=="auto","recover invalid preference");
+            Console.WriteLine("PASS: language preference, fallback, 33 species, hints and gear");
+        }
+        finally
+        {
+            Ui.Select(null,initial);
+            foreach(string name in new[]{"language.txt","fishing.json","fishing.json.bak","fishing.json.next"})
+            {
+                string file=Path.Combine(dir,name);
+                if(File.Exists(file)) File.Delete(file);
+            }
+            if(Directory.Exists(dir)) Directory.Delete(dir);
+        }
+    }
     internal static void Run()
     {
+        Languages();
         Assert(Fish.All.Length==33 && Fish.All.Select((f,i)=>f.Id==i && f.Min>0 && f.Max>f.Min).All(x=>x),"species data");
         var water=Water(28,113,7,4,0);
         var random=new Random(128);

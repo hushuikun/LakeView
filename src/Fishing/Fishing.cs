@@ -10,7 +10,8 @@ using System.Web.Script.Serialization;
 internal sealed class Fish
 {
     internal const int Common = 30;
-    internal readonly string Name, Seasons, Hours, Weather, Colour;
+    internal readonly string Seasons, Hours, Weather, Colour;
+    internal string Name { get { return Ui.Group("species")[Id]; } }
     internal readonly int Id, Zone, Min, Max, Price, Base, Bait;
     internal bool Secret { get { return Id>=Common; } }
     internal static readonly Fish[] All=Read();
@@ -22,17 +23,17 @@ internal sealed class Fish
     }
     Fish(string[] a)
     {
-        Name=a[0]; Zone=int.Parse(a[1]); Min=int.Parse(a[2]); Max=int.Parse(a[3]);
+        Zone=int.Parse(a[1]); Min=int.Parse(a[2]); Max=int.Parse(a[3]);
         Price=int.Parse(a[4]); Base=int.Parse(a[5]); Bait=int.Parse(a[6]);
         Seasons=a[7]; Hours=a[8]; Weather=a[9]; Id=int.Parse(a[10]); Colour=a[11];
     }
-    internal static readonly string[] Waters={"各地湖泊","温水湖","冷水湖","暖水湖"};
-    internal static readonly string[] Periods={"清晨","白天","傍晚","夜间"};
-    internal static readonly string[] Baits={"面团","嫩玉米","雾化饵","小鱼虾","螺肉","红虫"};
+    internal static string[] Waters { get { return Ui.Group("waters"); } }
+    internal static string[] Periods { get { return Ui.Group("periods"); } }
+    internal static string[] Baits { get { return Ui.Group("baits"); } }
     internal static readonly int[] Costs={0,8,10,15,12,10};
-    internal static readonly string[] Lures={"通用基础饵","偏爱谷物和水草的鱼","滤食性鱼类","追逐小鱼的猎手","底层大鱼","溪流鱼与夜行鱼"};
-    internal static readonly string[] Tools={"碳素长竿","静音线轮","探鱼浮漂"};
-    internal static readonly string[] Effects={"大鱼的咬钩权重提高 60%","下一竿起，平均等待更短","隐藏鱼的咬钩权重翻倍"};
+    internal static string[] Lures { get { return Ui.Group("lures"); } }
+    internal static string[] Tools { get { return Ui.Group("tools"); } }
+    internal static string[] Effects { get { return Ui.Group("effects"); } }
     internal static readonly int[] Prices={120,180,280};
     internal static string Mass(int grams)
     {
@@ -44,8 +45,14 @@ internal sealed class Fish
     }
     internal string Hint
     {
-        get { return Waters[Zone]+"   ·   "+String.Join("、",Seasons.Select(c=>SceneOptions.SeasonNames[c-'0']))+"   ·   "+
-            String.Join("、",Hours.Select(c=>Periods[c-'0']))+"   ·   "+String.Join("、",Weather.Select(c=>SceneOptions.WeatherNames[c-'0']))+"   ·   "+Baits[Bait]; }
+        get
+        {
+            string comma=Ui.Chinese ? "、" : ", ";
+            return String.Join("   ·   ",Waters[Zone],
+                String.Join(comma,Seasons.Select(c=>SceneOptions.SeasonNames[c-'0'])),
+                String.Join(comma,Hours.Select(c=>Periods[c-'0'])),
+                String.Join(comma,Weather.Select(c=>SceneOptions.WeatherNames[c-'0'])), Baits[Bait]);
+        }
     }
 }
 
@@ -63,9 +70,9 @@ internal sealed class FishingWater
         int weather=w==null ? 2 : w.weather_code>=95 ? 6 : w.Snow ? 7 : w.Rain ? 5 : w.Fog ? 4 :
             w.weather_code==3 ? 3 : w.weather_code==0 ? 1 : 2;
         int site=city==null ? 0 : (int)Math.Round((latitude+90)*100)*397 ^ (int)Math.Round((city.longitude+180)*100);
-        string name=city==null ? "本地示意" : city.name;
+        string name=city==null ? Ui.S("water.sample") : city.name;
         return new FishingWater {Zone=zone,Season=s,Weather=weather,Band=band,Site=site,City=name,
-            Label=name+"  ·  "+Fish.Waters[zone]+"  ·  "+SceneOptions.SeasonNames[s]+"季  ·  "+
+            Label=name+"  ·  "+Fish.Waters[zone]+"  ·  "+SceneOptions.SeasonLabel(s)+"  ·  "+
                 local.ToString("HH:mm")+"  ·  "+SceneOptions.WeatherNames[weather]};
     }
     internal double Weight(Fish f,int bait,int tools)
@@ -106,6 +113,22 @@ internal sealed class Landing
     public int Grams {get;set;}
     public string Place {get;set;}
     public long At {get;set;}
+    // Retain the city text and local time as captured, including legacy saves.
+    internal string DisplayPlace
+    {
+        get
+        {
+            if(String.IsNullOrEmpty(Place)) return "";
+            var parts=Place.Split(new[]{"  ·  "},StringSplitOptions.None);
+            if(parts.Length!=6) return Place;
+            parts[0]=Ui.Translate("water.sample",parts[0]);
+            parts[1]=Ui.Translate("waters",parts[1]);
+            parts[2]=Ui.Translate("seasons",parts[2].TrimEnd('季'))+(Ui.Chinese ? "季" : "");
+            parts[4]=Ui.Translate("conditions",parts[4]);
+            parts[5]=Ui.Translate("baits",parts[5]);
+            return String.Join("  ·  ",parts);
+        }
+    }
     internal Fish Species {get {return Fish.All[Id];}}
     internal int Value {get {return Species.Value(Grams);}}
 }
@@ -126,11 +149,33 @@ internal sealed class FishingSave
     public long DisabledAt {get;set;}
     public string Message {get;set;}
     public int Escaped {get;set;}
+    internal string Status
+    {
+        get
+        {
+            // Older versions saved a whole sentence in simplified Chinese.
+            switch(Message)
+            {
+                case "已用免费面团抛竿，关掉窗口也能等鱼。": return Ui.S("log.cast");
+                case "已恢复上次备份": return Ui.S("log.restored");
+                case "鱼已逃走。已换回免费面团，重新抛竿。": return Ui.S("log.escape");
+                case "浮漂有动静，快提竿！": return Ui.S("log.bite");
+                case "log.cast": case "log.restored": case "log.escape": case "log.bite": return Ui.S(Message);
+            }
+            string key=Message ?? "";
+            if(key.StartsWith("图鉴点亮")) key="log.first";
+            if(key.StartsWith("发现隐藏鱼")) key="log.hidden";
+            if(key.StartsWith("成功入篓")) key="log.catch";
+            if(Last!=null && (key=="log.first" || key=="log.hidden" || key=="log.catch"))
+                return Ui.S(key)+"  ·  "+Last.Species.Name+"  "+Fish.Mass(Last.Grams);
+            return Message ?? "";
+        }
+    }
     public FishingSave()
     {
         Coins=80; Notify=true;
         Stock=new int[Fish.Baits.Length]; Count=new int[Fish.All.Length]; Best=new int[Fish.All.Length];
-        Bag=new List<Landing>(); Message="已用免费面团抛竿，关掉窗口也能等鱼。";
+        Bag=new List<Landing>(); Message="log.cast";
     }
 }
 
@@ -146,7 +191,8 @@ internal sealed class FishingGame
     internal static long Now {get {return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();}}
     internal FishingSave Data {get;private set;}
     internal FishingWater Water;
-    internal string Error;
+    private string errorKey;
+    internal string Error { get { return errorKey==null ? null : Ui.S(errorKey); } }
     internal int Revision;
     internal event Action Bite;
     readonly string path;
@@ -164,8 +210,8 @@ internal sealed class FishingGame
             try { Data=Load(path); }
             catch(Exception)
             {
-                try { Data=Load(path+".bak"); Data.Message="已恢复上次备份"; }
-                catch(Exception) { blocked=true; Error="存档读取失败，已停止写入以保护原文件"; return; }
+                try { Data=Load(path+".bak"); Data.Message="log.restored"; }
+                catch(Exception) { blocked=true; errorKey="error.read"; return; }
             }
         }
         if(Data.Due==0 && Enabled) {Cast(now); Save(); }
@@ -193,12 +239,12 @@ internal sealed class FishingGame
             File.WriteAllText(path+".next",json.Serialize(Data));
             if(File.Exists(path)) File.Replace(path+".next",path,path+".bak");
             else File.Move(path+".next",path);
-            retry=0; Error=null;
+            retry=0; errorKey=null;
         }
         catch(Exception e)
         {
             if(!(e is IOException || e is UnauthorizedAccessException || e is InvalidOperationException)) throw;
-            Error="进度暂未写入磁盘，稍后自动重试"; retry=Now+15000;
+            errorKey="error.write"; retry=Now+15000;
         }
     }
     void Cast(long now)
@@ -230,12 +276,12 @@ internal sealed class FishingGame
         {
             Data.Escaped++;
             Data.Bait=0;
-            Data.Message="鱼已逃走。已换回免费面团，重新抛竿。";
+            Data.Message="log.escape";
             Cast(now); Save();
         }
         else if(fresh)
         {
-            Data.Message="浮漂有动静，快提竿！";
+            Data.Message="log.bite";
             Save();
             if(Data.Notify && Bite!=null) Bite();
         }
@@ -249,7 +295,7 @@ internal sealed class FishingGame
         bool first=Data.Count[c.Id]++==0;
         Data.Best[c.Id]=Math.Max(Data.Best[c.Id],c.Grams);
         Data.Bag.Add(c);
-        Data.Message=(first ? (c.Species.Secret ? "发现隐藏鱼" : "图鉴点亮") : "成功入篓")+"  ·  "+c.Species.Name+"  "+Fish.Mass(c.Grams);
+        Data.Message=first ? (c.Species.Secret ? "log.hidden" : "log.first") : "log.catch";
         Cast(now); Save(); return true;
     }
     internal void Toggle(long now)

@@ -26,7 +26,7 @@ internal static class Bootstrap
 #if CHECKS
             Console.Error.WriteLine(e);
 #else
-            System.Windows.Forms.MessageBox.Show(e.Message, "湖光");
+            System.Windows.Forms.MessageBox.Show(e.Message, Ui.S("app.name"));
 #endif
             return 1;
         }

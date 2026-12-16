@@ -36,13 +36,14 @@ internal static class Cities
     private static WeatherCity Parse(string row)
     {
         var f = row.Split('\t');
-        bool zh = WeatherText.Chinese;
-        return new WeatherCity {
-            id = int.Parse(f[0]), name = zh ? WeatherText.LocalName(f[1]) : f[9], admin1 = zh ? WeatherText.LocalName(f[2]) : f[10], country = zh && f[11]=="CN" ? WeatherText.T("中国","中國","China") : f[3],
+        var city = new WeatherCity {
+            id = int.Parse(f[0]), names = new[]{ f[1], f[2], f[3], f[9], f[10], f[11] },
             latitude = double.Parse(f[4], CultureInfo.InvariantCulture),
             longitude = double.Parse(f[5], CultureInfo.InvariantCulture),
             feature_code = f[6], population = long.Parse(f[7]), zone = f[8]
         };
+        city.ApplyLanguage();
+        return city;
     }
 
     internal static WeatherCity Find(int id)

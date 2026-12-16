@@ -11,8 +11,9 @@ internal sealed class SceneOptions
     public WeatherChoice Weather { get; set; }
     public SeasonChoice Season { get; set; }
 
-    internal static readonly string[] WeatherNames = { "跟随现实", "晴天", "多云", "阴天", "雾天", "下雨", "雷雨", "下雪" };
-    internal static readonly string[] SeasonNames = { "跟随现实", "春", "夏", "秋", "冬" };
+    internal static string[] WeatherNames { get { return Ui.Group("conditions"); } }
+    internal static string[] SeasonNames { get { return Ui.Group("seasons"); } }
+    internal static string SeasonLabel(int index) { return SeasonNames[index]+(Ui.Chinese && index>0 ? "季" : ""); }
     internal bool Automatic { get { return Minute == null && Weather == WeatherChoice.Auto && Season == SeasonChoice.Auto; } }
 
     internal static SceneOptions Load(string path)

@@ -35,7 +35,7 @@ internal sealed class View : Form
     {
         Monitor = monitor;
         Animation = new Motion(seed);
-        Text = WeatherText.T("湖光 · 山水","湖光 · 山水","LakeView · Lakeshore");
+        Text = Ui.S("app.view");
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
@@ -143,8 +143,8 @@ internal sealed class Wallpaper : ApplicationContext
     private readonly DesktopWeather weather;
     private readonly ContextMenuStrip menu = new ContextMenuStrip();
     private readonly NotifyIcon tray = new NotifyIcon();
-    private readonly ToolStripMenuItem animals = new ToolStripMenuItem(WeatherText.T("随机动物","隨機動物","Wildlife")) { Checked = true, CheckOnClick = true };
-    private readonly ToolStripMenuItem economy = new ToolStripMenuItem(WeatherText.T("节能模式","節能模式","Power saver")) { CheckOnClick = true };
+    private readonly ToolStripMenuItem animals = new ToolStripMenuItem { Tag="tray.animals", Checked = true, CheckOnClick = true };
+    private readonly ToolStripMenuItem economy = new ToolStripMenuItem { Tag="tray.economy", CheckOnClick = true };
     private readonly ToolStripMenuItem status = new ToolStripMenuItem { Enabled = false };
     private readonly ToolStripMenuItem positions = new ToolStripMenuItem { Enabled = false };
     private readonly Icon icon;
@@ -156,7 +156,7 @@ internal sealed class Wallpaper : ApplicationContext
     private static readonly string scenePath = Path.Combine(folder, "scene.json");
     private SceneOptions saved, scene;
     private SceneDialog sceneDialog;
-    private readonly ToolStripMenuItem restore = new ToolStripMenuItem(WeatherText.T("恢复现实同步","恢復現實同步","Reset scene overrides"));
+    private readonly ToolStripMenuItem restore = new ToolStripMenuItem { Tag="tray.reset" };
     private Sky sky;
     private DateTimeOffset lastSky;
     private double nextCheck;
@@ -165,17 +165,53 @@ internal sealed class Wallpaper : ApplicationContext
 
     private FishingGame game;
     private FishDialog fishingDialog;
-    private readonly ToolStripMenuItem fishingMode=new ToolStripMenuItem(WeatherText.T("钓鱼模式","釣魚模式","Fishing mode"));
-    private readonly ToolStripMenuItem fishMenu=new ToolStripMenuItem(WeatherText.T("湖畔垂钓…","湖畔垂釣…","Fishing…"));
-    private readonly ToolStripMenuItem quickLift=new ToolStripMenuItem(WeatherText.T("提竿","提竿","Reel in"));
-    private readonly ToolStripMenuItem alerts=new ToolStripMenuItem(WeatherText.T("上鱼提醒","上鉤提醒","Bite alerts"));
+    private readonly ToolStripMenuItem fishingMode=new ToolStripMenuItem { Tag="tray.mode" };
+    private readonly ToolStripMenuItem fishMenu=new ToolStripMenuItem { Tag="tray.fish" };
+    private readonly ToolStripMenuItem quickLift=new ToolStripMenuItem { Tag="tray.reel" };
+    private readonly ToolStripMenuItem alerts=new ToolStripMenuItem { Tag="alert.switch" };
     private long nextFishUi, lastLift;
     private readonly Icon normalIcon, biteIcon;
     private readonly BiteAlerts biteAlerts;
-    private readonly ToolStripMenuItem testAlert=new ToolStripMenuItem(
-        WeatherText.T("测试上鱼提醒","測試上鉤提醒","Test bite alert"));
+    private readonly ToolStripMenuItem testAlert=new ToolStripMenuItem { Tag="alert.test" };
     private int revision=-1;
     private string trayLabel;
+
+    private readonly ToolStripMenuItem language = new ToolStripMenuItem { Tag="app.language" };
+    private void AddLanguages()
+    {
+        string[] labels={Ui.S("app.system"),"简体中文","繁體中文","English"};
+        for(int i=0;i<labels.Length;i++)
+        {
+            string code=Ui.Codes[i];
+            var item=new ToolStripMenuItem(labels[i]) { Tag=code };
+            item.Click+=delegate {
+                if(code==Ui.Choice) return;
+                if(!Ui.Select(verify ? null : folder,code))
+                {
+                    MessageBox.Show(Ui.S("app.langError"),Ui.S("app.name"));
+                    return;
+                }
+                LocalizeMenu();
+                if(weather.City!=null) weather.City.ApplyLanguage();
+                settings.ApplyLanguage();
+                if(sceneDialog!=null) sceneDialog.ApplyLanguage();
+                if(fishingDialog!=null) fishingDialog.ApplyLanguage();
+                biteAlerts.ApplyLanguage();
+                foreach(View v in views) v.Text=Ui.S("app.view");
+                UpdateSky();
+                RefreshFishing(FishingGame.Now);
+            };
+            language.DropDownItems.Add(item);
+        }
+        menu.Items.Add(language);
+    }
+    private void LocalizeMenu()
+    {
+        foreach(ToolStripItem item in menu.Items)
+            if(item.Tag is string) item.Text=Ui.S((string)item.Tag).Replace("&","&&");
+        language.DropDownItems[0].Text=Ui.S("app.system");
+        foreach(ToolStripMenuItem item in language.DropDownItems) item.Checked=(string)item.Tag==Ui.Choice;
+    }
 
     private void AddFishing()
     {
@@ -242,7 +278,7 @@ internal sealed class Wallpaper : ApplicationContext
         {
             lastLift=FishingGame.Now;
             OpenFishing(2);
-            fishingDialog.Say(game.Data.Message);
+            fishingDialog.Say(game.Data.Status);
         }
     }
     private void RefreshFishing(long now)
@@ -258,8 +294,8 @@ internal sealed class Wallpaper : ApplicationContext
         testAlert.Enabled=game.Active && game.Data.Notify && !biting && biteAlerts!=null && !biteAlerts.Testing;
         if(biting)
         {
-            quickLift.Text=String.Format(WeatherText.T("立即提竿 · 剩余 {0}","立即提竿 · 剩餘 {0}","Reel in · {0} left"),game.Countdown(now));
-            tray.Text=String.Format(WeatherText.T("湖光 · 有鱼咬钩！单击提竿 {0}","湖光 · 有魚上鉤！按一下提竿 {0}","LakeView · Fish on! Click to reel in · {0}"),game.Countdown(now));
+            quickLift.Text=String.Format(Ui.S("tray.quick"),game.Countdown(now));
+            tray.Text=String.Format(Ui.S("tray.bite"),game.Countdown(now));
         }
         else tray.Text=trayLabel;
         if(fishingDialog!=null) fishingDialog.Redraw();
@@ -283,7 +319,7 @@ internal sealed class Wallpaper : ApplicationContext
         weather = new DesktopWeather(folder, true);
         weather.Changed += UpdateSky;
         host = DesktopShell.FindWallpaperHost(DesktopShell.FindHost());
-        if (host == IntPtr.Zero) throw new InvalidOperationException(WeatherText.T("未找到 Windows 桌面壁纸层，请在资源管理器启动后重试。","找不到 Windows 桌布層，請在檔案總管啟動後重試。","Windows desktop not found. Start Explorer and try again."));
+        if (host == IntPtr.Zero) throw new InvalidOperationException(Ui.S("app.noDesktop"));
         icon = ReadIcon("LakeView.ico",32);
         int small=SystemInformation.SmallIconSize.Width;
         normalIcon=ReadIcon("LakeView.ico",small);
@@ -293,16 +329,20 @@ internal sealed class Wallpaper : ApplicationContext
         menu.Items.Add(positions);
         menu.Items.Add(new ToolStripSeparator());
         AddFishing();
-        var settingsItem = menu.Items.Add(WeatherText.T("天气与位置…","天氣與位置…","Weather & location…"), null, delegate { settings.Configure(); });
-        var customize = menu.Items.Add(WeatherText.T("自由设置…","自訂設定…","Customize scene…"), null, delegate { Customize(); });
+        var settingsItem = menu.Items.Add("", null, delegate { settings.Configure(); });
+        var customize = menu.Items.Add("", null, delegate { Customize(); });
+        settingsItem.Tag="tray.weather";
+        customize.Tag="tray.scene";
         restore.Click += delegate {
             if (SaveScene(new SceneOptions()) && sceneDialog != null) sceneDialog.Close();
         };
         menu.Items.Add(restore);
         menu.Items.Add(animals);
         menu.Items.Add(economy);
+        AddLanguages();
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add(WeatherText.T("退出湖光","退出湖光","Exit LakeView"), null, delegate { ExitThread(); });
+        menu.Items.Add("", null, delegate { ExitThread(); }).Tag="tray.quit";
+        LocalizeMenu();
         tray.ContextMenuStrip = menu;
         tray.Icon = normalIcon;
         UpdateSky();
@@ -355,7 +395,7 @@ internal sealed class Wallpaper : ApplicationContext
         catch (Exception e)
         {
             if (!(e is IOException || e is UnauthorizedAccessException)) throw;
-            MessageBox.Show(sceneDialog, "保存失败，请检查文件权限或可用空间。\n" + e.Message, "湖光");
+            MessageBox.Show(sceneDialog, Ui.S("app.saveError")+"\n" + e.Message, Ui.S("app.name"));
             return false;
         }
         saved = scene = value;
@@ -381,19 +421,19 @@ internal sealed class Wallpaper : ApplicationContext
         sky = new Sky(instant, observer, conditions, scene.Season, !scene.Minute.HasValue);
         if (sceneDialog != null) sceneDialog.RefreshClock();
         restore.Enabled = !scene.Automatic || !saved.Automatic;
-        string place = weather.City == null ? WeatherText.T("本地","本機","Local") : weather.City.name;
+        string place = weather.City == null ? Ui.S("app.local") : weather.City.name;
         string label = place + " · " + conditions.Description;
         if (!scene.Automatic)
         {
-            label = (scene != saved ? WeatherText.T("预览","預覽","Preview") : WeatherText.T("自由","自訂","Custom"))
-                + " · " + label + " · " + instant.ToString("t");
+            label = (scene != saved ? Ui.S("app.preview") : Ui.S("app.custom"))
+                + " · " + label + " · " + instant.ToString("t",Ui.Culture);
             if (scene.Season != SeasonChoice.Auto)
-                label += " · " + (WeatherText.Chinese ? SceneOptions.SeasonNames[(int)scene.Season]+"季" : scene.Season.ToString());
+                label += " · " + SceneOptions.SeasonLabel((int)scene.Season);
         }
-        trayLabel = WeatherText.T("湖光 · ","湖光 · ","LakeView · ") + label.Substring(0, Math.Min(51, label.Length));
+        trayLabel = Ui.S("app.prefix") + label.Substring(0, Math.Min(51, label.Length));
         if(game.Data.Hook==null || !game.Enabled) tray.Text=trayLabel;
-        status.Text = label + (scene.Weather == WeatherChoice.Auto ? "   /   "+weather.Source(current) : "");
-        positions.Text = String.Format(WeatherText.T("太阳   方位 {0:F1}°   高度 {1:F1}°\n月亮   方位 {2:F1}°   高度 {3:F1}°   照亮 {4:P0}","太陽   方位 {0:F1}°   高度 {1:F1}°\n月亮   方位 {2:F1}°   高度 {3:F1}°   照亮 {4:P0}","Sun   Az {0:F1}°   Alt {1:F1}°\nMoon   Az {2:F1}°   Alt {3:F1}°   Lit {4:P0}"),
+        status.Text = label.Replace("&","&&") + (scene.Weather == WeatherChoice.Auto ? "   /   "+weather.Source(current) : "");
+        positions.Text = String.Format(Ui.S("tray.positions"),
             sky.Sun.Azimuth, sky.Sun.Altitude, sky.Moon.Azimuth, sky.Moon.Altitude, sky.Fraction);
         foreach (View v in views) { UpdateBite(FishingGame.Now,v.Animation); v.SetSky(sky); }
     }
@@ -513,6 +553,7 @@ internal sealed class Wallpaper : ApplicationContext
             catch (System.Threading.AbandonedMutexException) { }
             try
             {
+                Ui.Load(folder);
                 DesktopShell.EnableDpiScaling();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);

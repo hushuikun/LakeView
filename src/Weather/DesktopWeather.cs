@@ -20,6 +20,15 @@ internal sealed class WeatherCity
     public long? population { get; set; }
     public double latitude { get; set; }
     public double longitude { get; set; }
+    // Present the same city in a new language without changing its ID, cache or consent.
+    internal string[] names;
+    internal void ApplyLanguage()
+    {
+        if (names==null) return;
+        name=Ui.Chinese ? Ui.LocalName(names[0]) : names[3];
+        admin1=Ui.Chinese ? Ui.LocalName(names[1]) : names[4];
+        country=Ui.Chinese && names[5]=="CN" ? Ui.S("city.china") : names[2];
+    }
     public override string ToString()
     {
         return String.Join(" · ", new[] { name, admin1, admin2, country }.Where(value => !String.IsNullOrWhiteSpace(value)).Distinct());
@@ -41,12 +50,12 @@ internal sealed class WeatherReading
     {
         get
         {
-            if (weather_code >= 95) return WeatherText.T("雷雨","雷雨","Thunderstorms");
-            if (Snow) return WeatherText.T("降雪","降雪","Snow");
-            if (Rain) return WeatherText.T("降雨","降雨","Rain");
-            if (Fog) return WeatherText.T("雾","霧","Fog");
-            if (weather_code == 0) return WeatherText.T("晴","晴","Clear");
-            return weather_code == 3 ? WeatherText.T("阴","陰","Overcast") : WeatherText.T("多云","多雲","Cloudy");
+            if (weather_code >= 95) return Ui.S("sky.thunder");
+            if (Snow) return Ui.S("sky.snow");
+            if (Rain) return Ui.S("sky.rain");
+            if (Fog) return Ui.S("sky.fog");
+            if (weather_code == 0) return Ui.S("sky.clear");
+            return weather_code == 3 ? Ui.S("sky.overcast") : Ui.S("sky.cloudy");
         }
     }
 }
@@ -194,10 +203,10 @@ internal sealed class DesktopWeather : IDisposable
 
     internal string Source(WeatherForecast f)
     {
-        if (f.FromMet) return "MET Norway" + (Failed ? WeatherText.T(" · 缓存"," · 快取"," · cached") : "") +
-            (cache.Deprecated ? WeatherText.T(" · 接口待更新"," · 介面待更新"," · API deprecated") : "");
-        if (Online && refreshing) return WeatherText.T("正在同步","正在同步","Updating");
-        return WeatherText.T("离线模拟","離線模擬","Offline simulation");
+        if (f.FromMet) return "MET Norway" + (Failed ? Ui.S("met.cached") : "") +
+            (cache.Deprecated ? Ui.S("met.deprecated") : "");
+        if (Online && refreshing) return Ui.S("met.loading");
+        return Ui.S("met.offline");
     }
 
     internal async Task RefreshIfDue()

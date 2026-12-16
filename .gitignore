@@ -22,6 +22,7 @@ __pycache__/
 .env*
 scene.json
 weather-location.json
+language.txt
 fishing.json
 desktop-check.txt
 Thumbs.db

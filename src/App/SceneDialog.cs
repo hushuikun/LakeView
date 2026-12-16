@@ -7,7 +7,7 @@ internal sealed class SceneDialog : Form
     private static readonly Color Ink = Color.FromArgb(29, 58, 74);
     private static readonly Color Teal = Color.FromArgb(20, 105, 112);
     private static readonly Color Muted = Color.FromArgb(74, 100, 112);
-    private readonly CheckBox live = new CheckBox { Text = "跟随现实", AutoSize = true };
+    private readonly CheckBox live = new CheckBox { AutoSize = true };
     private readonly DateTimePicker time = new DateTimePicker {
         Format = DateTimePickerFormat.Custom, CustomFormat = "HH:mm", ShowUpDown = true };
     private readonly TrackBar slider = new TrackBar {
@@ -30,8 +30,8 @@ internal sealed class SceneDialog : Form
         SuspendLayout();
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Text = "湖光 · 自由设置";
-        Font = new Font("Microsoft YaHei UI", 10F);
+        Text = Ui.S("scene.title");
+        Font = new Font(Ui.FontName, 10F);
         ForeColor = Ink;
         BackColor = Color.FromArgb(245, 249, 249);
         ClientSize = new Size(482, 456);
@@ -40,18 +40,16 @@ internal sealed class SceneDialog : Form
         MaximizeBox = MinimizeBox = false;
         AutoScroll = true;
 
-        Caption("时间", 24, 19, 68, true);
+        Caption("scene.time", 24, 19, 68, true);
         city = Caption("", 96, 19, 362, false);
         city.TextAlign = ContentAlignment.MiddleRight;
         city.AutoEllipsis = true;
         live.Location = new Point(24, 61);
         Controls.Add(live);
         time.SetBounds(351, 57, 107, 30);
-        time.AccessibleName = "固定时间";
         Controls.Add(time);
-        Caption("拖动或输入时间即可固定", 133, 57, 215, false);
+        Caption("scene.hint", 133, 57, 215, false);
         slider.SetBounds(16, 94, 450, 34);
-        slider.AccessibleName = "一天中的分钟";
         Controls.Add(slider);
         string[] ticks = { "00:00", "06:00", "12:00", "18:00", "23:59" };
         for (int i = 0; i < ticks.Length; ++i)
@@ -59,21 +57,21 @@ internal sealed class SceneDialog : Form
             var label = Caption(ticks[i], 12 + 102 * i, 123, 50, false);
             label.TextAlign = ContentAlignment.MiddleCenter;
         }
-        Caption("天气", 24, 161, 200, true);
+        Caption("scene.weather", 24, 161, 200, true);
         weatherButtons = Choices(SceneOptions.WeatherNames, 4, 196, delegate(int i) {
             weatherChoice = (WeatherChoice)i;
             Changed();
         });
-        Caption("季节", 24, 287, 200, true);
+        Caption("scene.season", 24, 287, 200, true);
         seasonButtons = Choices(SceneOptions.SeasonNames, 5, 322, delegate(int i) {
             seasonChoice = (SeasonChoice)i;
             Changed();
         });
 
-        Caption("桌面实时预览，取消或关闭可撤销本次调整。", 24, 364, 434, false);
-        var reset = MakeButton("全部跟随现实", 24, 399, 148);
-        var cancel = MakeButton("取消", 260, 399, 90);
-        var apply = MakeButton("保存", 358, 399, 100);
+        Caption("scene.preview", 24, 364, 434, false);
+        var reset = MakeButton("scene.reset", 24, 399, 148);
+        var cancel = MakeButton("scene.cancel", 260, 399, 90);
+        var apply = MakeButton("scene.save", 358, 399, 100);
         Style(apply, true);
         AcceptButton = apply;
         CancelButton = cancel;
@@ -96,13 +94,14 @@ internal sealed class SceneDialog : Form
             SetMinute(time.Value.Hour * 60 + time.Value.Minute, false);
             Changed();
         };
+        ApplyLanguage();
         ShowValues(initial);
         ResumeLayout(true);
     }
 
     private Label Caption(string text, int x, int y, int width, bool heading)
     {
-        var label = new Label { Text = text, ForeColor = heading ? Ink : Muted, TextAlign = ContentAlignment.MiddleLeft };
+        var label = new Label { UseMnemonic=false, Text = text, Tag = text.StartsWith("scene.") ? text : null, ForeColor = heading ? Ink : Muted, TextAlign = ContentAlignment.MiddleLeft };
         if (heading) label.Font = new Font(Font.FontFamily, 11F, FontStyle.Bold);
         label.SetBounds(x, y, width, 28);
         Controls.Add(label);
@@ -119,7 +118,7 @@ internal sealed class SceneDialog : Form
 
     private Button MakeButton(string text, int x, int y, int width)
     {
-        var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false };
+        var b = new Button { Text = text, Tag = text.StartsWith("scene.") ? text : null, FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false };
         b.SetBounds(x, y, width, 36);
         Style(b, false);
         Controls.Add(b);
@@ -132,8 +131,16 @@ internal sealed class SceneDialog : Form
         for (int i = 0; i < buttons.Length; ++i)
         {
             int index = i, col = i % columns;
+            // Leave room for "Thunderstorm" even when changing language in place.
             int x = col * 442 / columns;
-            var b = MakeButton(names[i], 24 + x, y + (i / columns) * 44, (col + 1) * 442 / columns - x - 8);
+            int end = (col + 1) * 442 / columns;
+            if (columns==4)
+            {
+                if(col==1) end-=14;
+                if(col==2) { x-=14; end+=14; }
+                if(col==3) x+=14;
+            }
+            var b = MakeButton(names[i], 24 + x, y + (i / columns) * 44, end - x - 8);
             b.Click += delegate { select(index); };
             buttons[i] = b;
         }
@@ -150,11 +157,24 @@ internal sealed class SceneDialog : Form
         changing = false;
     }
 
+    internal void ApplyLanguage()
+    {
+        Text=Ui.S("scene.title");
+        foreach(Control c in Controls) if(c.Tag is string) c.Text=Ui.S((string)c.Tag);
+        for(int i=0;i<weatherButtons.Length;i++) weatherButtons[i].Text=SceneOptions.WeatherNames[i];
+        for(int i=0;i<seasonButtons.Length;i++) seasonButtons[i].Text=SceneOptions.SeasonNames[i];
+        live.Text=Ui.S("scene.follow");
+        time.AccessibleName=Ui.S("scene.fixed");
+        slider.AccessibleName=Ui.S("scene.slider");
+        RefreshClock();
+    }
+
     internal void RefreshClock()
     {
         var now = weather.CityTime(DateTimeOffset.UtcNow);
-        string location = weather.City == null ? "电脑本地" : weather.City.name;
-        city.Text = location + (weather.EstimatedZone ? " · 估算时区" : "") + "   现在 " + now.ToString("MM月dd日  HH:mm");
+        string location = weather.City == null ? Ui.S("scene.city") : weather.City.name;
+        city.Text = location + (weather.EstimatedZone ? " · "+Ui.S("scene.estimate") : "") + "   " +
+            Ui.F("scene.now",now.ToString(Ui.Chinese ? "MM月dd日  HH:mm" : "MMM d  HH:mm", Ui.Culture));
         if (live.Checked) SetMinute(now.Hour * 60 + now.Minute, true);
     }
 
