@@ -105,7 +105,7 @@ internal sealed class DesktopWeather : IDisposable
             AllowAutoRedirect = true
         });
         http.Timeout = TimeSpan.FromSeconds(14);
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("LakeView/0.2 (https://github.com/hushuikun/LakeView)");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("FourSeasonsFishing/0.2 (https://github.com/hushuikun/LakeView)");
         ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         locationFile = Path.Combine(folder, "weather-location.json");
         cacheRoot = Path.Combine(folder, "forecast-v2");

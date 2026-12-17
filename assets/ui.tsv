@@ -1,11 +1,25 @@
 # key	zh-CN	zh-TW	en-US
-alert.previewTitle	湖光 · 测试提醒	湖光 · 測試提醒	LakeView · Test alert
-alert.title	湖光 · 有鱼咬钩	湖光 · 有魚上鉤	LakeView · Fish on
+alert.previewTitle	四时闲钓 · 测试提醒	四時閒釣 · 測試提醒	Four Seasons Fishing · Test alert
+alert.title	四时闲钓 · 有鱼咬钩	四時閒釣 · 有魚上鉤	Four Seasons Fishing · Fish on
 alert.preview	测试提醒	測試提醒	Test alert
 alert.bite	有鱼咬钩！	有魚上鉤！	Fish on!
 alert.dismiss	点击关闭 · 不影响鱼获	按一下關閉 · 不影響漁獲	Click to close · No catch affected
 alert.reel	点击这里立即提竿	按這裡立即提竿	Click here to reel in
-app.view	湖光 · 山水	湖光 · 山水	LakeView · Lakeshore
+app.view	四时闲钓 · 山水	四時閒釣 · 山水	Four Seasons Fishing · Lakeshore
+app.running	四时闲钓已在运行。请从系统托盘打开四时闲钓，或退出旧版后重新启动。	四時閒釣已在執行。請從系統匣開啟四時閒釣，或結束舊版後重新啟動。	Four Seasons Fishing is already running. Open it from the system tray or quit the previous version before restarting.
+tray.more	更多设置	更多設定	More settings
+tray.fishingOptions	钓鱼选项	釣魚選項	Fishing options
+tray.enableFishing	开启钓鱼模式	開啟釣魚模式	Enable fishing
+tray.sky	天气与日月	天氣與日月	Weather, Sun & Moon
+tray.guide	入门指南…	入門指南…	Getting started…
+welcome.title	欢迎来到四时闲钓	歡迎來到四時閒釣	Welcome to Four Seasons Fishing
+welcome.tray	按 Win + D 查看桌面。右键托盘图标，在「更多设置」可单独开关动态壁纸，关掉壁纸后仍可钓鱼。	按 Win + D 查看桌面。在系統匣圖示按右鍵，於「更多設定」可單獨開關動態桌布，關閉後仍可釣魚。	Press Win + D to see the desktop. Right-click the tray icon and use More settings to turn live wallpaper off and keep fishing.
+welcome.scene	预览时间、天气、季节和水域。保存后生效，取消可还原。	預覽時間、天氣、季節與水域。儲存後生效，取消可還原。	Preview the time, weather, season and water. Save to keep your changes.
+welcome.weather	默认离线模拟。选好城市后，可自愿开启预报同步，无需授权定位。	預設離線模擬。選好城市後，可自行開啟預報同步，無須授權定位。	Weather runs offline by default. Choose a city to opt in to forecasts. No location access needed.
+welcome.fish	自动抛竿。双击托盘图标打开钓台，咬钩后 10 分钟内点击提醒卡片提竿。	自動拋竿。按兩下系統匣圖示開啟釣台，上鉤後 10 分鐘內點擊提醒卡片提竿。	Casting is automatic. Double-click the tray icon for the dock. Reel in within 10 minutes of a bite.
+welcome.done	知道了	知道了	Got it
+tray.retry	重新应用壁纸	重新套用桌布	Reapply wallpaper
+tray.retryFailed	壁纸未显示 · 重试	桌布未顯示 · 重試	Wallpaper unavailable · Retry
 tray.animals	随机动物	隨機動物	Wildlife
 tray.autoPause	自动暂停被遮挡的屏幕	自動暫停被遮擋的螢幕	Pause covered displays
 tray.pauseSaveError	无法保存自动暂停设置，本次运行仍然生效。	無法儲存自動暫停設定，本次執行仍然生效。	Could not save your auto-pause preference. It still applies for this session.
@@ -24,15 +38,15 @@ tray.reel	提竿	提竿	Reel in
 alert.switch	上鱼提醒	上鉤提醒	Bite alerts
 alert.test	测试上鱼提醒	測試上鉤提醒	Test bite alert
 tray.quick	立即提竿 · 剩余 {0}	立即提竿 · 剩餘 {0}	Reel in · {0} left
-tray.bite	湖光 · 有鱼咬钩！单击提竿 {0}	湖光 · 有魚上鉤！按一下提竿 {0}	LakeView · Fish on! Click to reel in · {0}
+tray.bite	四时闲钓 · 有鱼咬钩！单击提竿 {0}	四時閒釣 · 有魚上鉤！按一下提竿 {0}	Four Seasons Fishing · Fish on! Click to reel in · {0}
 app.noDesktop	未找到 Windows 桌面壁纸层，请在资源管理器启动后重试。	找不到 Windows 桌布層，請在檔案總管啟動後重試。	Windows desktop not found. Start Explorer and try again.
 tray.weather	天气与位置…	天氣與位置…	Weather & location…
 tray.scene	自由设置…	自訂設定…	Customize scene…
-tray.quit	退出湖光	退出湖光	Exit LakeView
+tray.quit	退出四时闲钓	退出四時閒釣	Exit Four Seasons Fishing
 app.local	本地	本機	Local
 app.preview	预览	預覽	Preview
 app.custom	自由	自訂	Custom
-app.prefix	湖光 ·\s	湖光 ·\s	LakeView ·\s
+app.prefix	四时闲钓 ·\s	四時閒釣 ·\s	Four Seasons Fishing ·\s
 tray.positions	太阳   方位 {0:F1}°   高度 {1:F1}°\n月亮   方位 {2:F1}°   高度 {3:F1}°   照亮 {4:P0}	太陽   方位 {0:F1}°   高度 {1:F1}°\n月亮   方位 {2:F1}°   高度 {3:F1}°   照亮 {4:P0}	Sun   Az {0:F1}°   Alt {1:F1}°\nMoon   Az {2:F1}°   Alt {3:F1}°   Lit {4:P0}
 city.china	中国	中國	China
 sky.thunder	雷雨	雷雨	Thunderstorms
@@ -47,17 +61,17 @@ met.deprecated	 · 接口待更新	 · 介面待更新	 · API deprecated
 met.loading	正在同步	正在同步	Updating
 met.offline	离线模拟	離線模擬	Offline simulation
 location.manualSettings	请打开 Windows 设置 → 隐私和安全性 → 位置。	請開啟 Windows 設定 → 隱私權與安全性 → 位置。	Open Windows Settings → Privacy & security → Location.
-location.title	湖光 · 需要位置权限	湖光 · 需要位置權限	LakeView · Location permission
-location.heading	允许湖光查找附近城市	允許湖光尋找附近城市	Allow LakeView to find nearby cities
-location.help	请在 Windows 中开启“定位服务”，并允许桌面应用访问位置。返回后再点一次“使用 Windows 定位”。\n\n湖光只用这次定位在本机查找附近城市。你也可以手动搜索。	請在 Windows 開啟「定位服務」，並允許桌面應用程式存取位置。返回後再按一次「使用 Windows 定位」。\n\n湖光只會在本機尋找附近城市。你也可以手動搜尋。	Turn on Location services and allow desktop apps to access your location. Return here and click Use Windows location again.\n\nLakeView matches nearby cities on this device. You can also search manually.
+location.title	四时闲钓 · 需要位置权限	四時閒釣 · 需要位置權限	Four Seasons Fishing · Location permission
+location.heading	允许四时闲钓查找附近城市	允許四時閒釣尋找附近城市	Allow Four Seasons Fishing to find nearby cities
+location.help	请在 Windows 中开启“定位服务”，并允许桌面应用访问位置。返回后再点一次“使用 Windows 定位”。\n\n四时闲钓只用这次定位在本机查找附近城市。你也可以手动搜索。	請在 Windows 開啟「定位服務」，並允許桌面應用程式存取位置。返回後再按一次「使用 Windows 定位」。\n\n四時閒釣只會在本機尋找附近城市。你也可以手動搜尋。	Turn on Location services and allow desktop apps to access your location. Return here and click Use Windows location again.\n\nFour Seasons Fishing matches nearby cities on this device. You can also search manually.
 location.manual	手动搜索	手動搜尋	Search manually
 location.settings	打开位置设置	開啟位置設定	Open location settings
-weather.title	湖光 · 天气与位置	湖光 · 天氣與位置	LakeView · Weather & location
+weather.title	四时闲钓 · 天气与位置	四時閒釣 · 天氣與位置	Four Seasons Fishing · Weather & location
 weather.search	搜索	搜尋	Search
 weather.locate	使用 Windows 定位	使用 Windows 定位	Use Windows location
-weather.help	离线搜索城市。Windows 定位只查找附近城市，设备坐标不会被湖光保存或上传。	離線搜尋城市。Windows 定位只尋找附近城市，湖光不會儲存或上傳裝置座標。	Search offline or use Windows location once to list nearby cities. LakeView never saves or sends your device coordinates.
+weather.help	离线搜索城市。Windows 定位只查找附近城市，设备坐标不会被四时闲钓保存或上传。	離線搜尋城市。Windows 定位只尋找附近城市，四時閒釣不會儲存或上傳裝置座標。	Search offline or use Windows location once to list nearby cities. Four Seasons Fishing never saves or sends your device coordinates.
 weather.online	同步所选城市的天气预报	同步所選城市的天氣預報	Use online forecasts for the selected city
-weather.privacy	开启后，MET Norway 会在挪威记录 IP 和城市中心坐标。取消勾选并保存可切换到本地模拟。预报经插值用于湖景，城市数据来自 GeoNames。	開啟後，MET Norway 會在挪威記錄 IP 和城市中心座標。取消勾選並儲存可改用本機模擬。預報經插值用於湖景，城市資料來自 GeoNames。	MET Norway logs your IP and the city centre coordinates in Norway. Uncheck and save for offline simulation. LakeView interpolates forecasts and uses an adapted GeoNames city index.
+weather.privacy	开启后，MET Norway 会在挪威记录 IP 和城市中心坐标。取消勾选并保存可切换到本地模拟。预报经插值用于湖景，城市数据来自 GeoNames。	開啟後，MET Norway 會在挪威記錄 IP 和城市中心座標。取消勾選並儲存可改用本機模擬。預報經插值用於湖景，城市資料來自 GeoNames。	MET Norway logs your IP and the city centre coordinates in Norway. Uncheck and save for offline simulation. Four Seasons Fishing interpolates forecasts and uses an adapted GeoNames city index.
 weather.terms	使用条款	使用條款	Terms
 weather.policy	隐私说明	隱私權說明	Privacy
 weather.clear	清除城市并离线	清除城市並離線	Clear city and go offline
@@ -73,14 +87,14 @@ weather.denied	未授权定位。设置后请重试，或手动搜索城市。	�
 weather.unavailable	暂时无法定位。请检查网络或手动输入城市。	暫時無法定位。請檢查網路或手動輸入城市。	Location unavailable. Check connectivity or search manually.
 weather.indexError	无法查询离线城市库。	無法查詢離線城市庫。	The offline city index is unavailable.
 weather.saveError	保存失败，请重新选择城市并检查写入权限。	儲存失敗，請重新選擇城市並檢查寫入權限。	Cannot save. Select a city from the list and check file permissions.
-app.name	湖光	湖光	LakeView
+app.name	四时闲钓	四時閒釣	Four Seasons Fishing
 app.language	语言	語言	Language
 app.system	跟随系统	跟隨系統	System default
 app.langError	无法保存语言设置，请检查文件权限或可用空间。	無法儲存語言設定，請檢查檔案權限或可用空間。	Cannot save the language. Check permissions and free space.
 app.saveError	保存失败，请检查文件权限或可用空间。	儲存失敗，請檢查檔案權限或可用空間。	Cannot save the scene. Check permissions and free space.
-app.attachError	无法把湖光挂到当前 Windows 桌面。	無法將湖光掛載到目前的 Windows 桌面。	LakeView could not attach to the Windows desktop.
-app.sizeError	无法调整湖光的桌面尺寸。	無法調整湖光的桌面尺寸。	LakeView could not resize the wallpaper.
-scene.title	湖光 · 自由设置	湖光 · 自訂設定	LakeView · Customize scene
+app.attachError	无法把四时闲钓挂到当前 Windows 桌面。	無法將四時閒釣掛載到目前的 Windows 桌面。	Four Seasons Fishing could not attach to the Windows desktop.
+app.sizeError	无法调整四时闲钓的桌面尺寸。	無法調整四時閒釣的桌面尺寸。	Four Seasons Fishing could not resize the wallpaper.
+scene.title	四时闲钓 · 自由设置	四時閒釣 · 自訂設定	Four Seasons Fishing · Customize scene
 scene.time	时间	時間	Time
 scene.city	电脑本地	電腦本機	Local time
 scene.estimate	估算时区	估算時區	Estimated time zone
@@ -93,19 +107,31 @@ scene.weather	天气	天氣	Weather
 scene.season	季节	季節	Season
 scene.water	水域	水域	Waterscape
 scene.waters	湖 · 远山|江 · 长桥|河 · 林湾|海 · 灯塔	湖 · 遠山|江 · 長橋|河 · 林灣|海 · 燈塔	Lake|Wide river|Stream|Sea
+scene.total	{0}   累计 {1}/{2} 尾 · {3}/{4} 种	{0}   累計 {1}/{2} 尾 · {3}/{4} 種	{0}   {1}/{2} fish · {3}/{4} species
+scene.stream	 · 河 {0}/{1} 尾	 · 河 {0}/{1} 尾	 · Stream {0}/{1}
+scene.river	 · 江 {0}/{1} 尾	 · 江 {0}/{1} 尾	 · Wide river {0}/{1}
+scene.ready	已解锁	已解鎖	Unlocked
+scene.locked	尚未解锁	尚未解鎖	Locked
+scene.hooked	鱼已咬钩，请先提竿再换水域。	魚已上鉤，請先提竿再換水域。	Reel in before switching waters.
+scene.collect	还差新鱼种，试试换水域或按图鉴选饵。	還差新魚種，試著換水域或依圖鑑選餌。	Need new species? Try other waters or check bait clues.
+scene.switch	保存后切换钓场，保留当前鱼饵和等待进度。	儲存後切換釣場，保留目前魚餌與等待進度。	Save to fish here. Your bait and timer carry over.
+scene.unlock	解锁了{0}！在「自由设置」切换。	解鎖了{0}！在「自訂設定」切換。	{0} unlocked! Visit Customize scene to switch.
+water.names	湖|江|河|海	湖|江|河|海	Lake|Wide river|Stream|Sea
+water.local	本地	本機	Local
+water.climate	各地|温带|冷水|暖水	各地|溫帶|冷水|暖水	All regions|Temperate|Cold|Warm
 scene.preview	桌面实时预览，取消或关闭可撤销本次调整。	桌面即時預覽，取消或關閉可復原這次調整。	Preview changes live. Cancel or close to undo.
 scene.reset	全部跟随现实	全部跟隨現實	Reset to live
 scene.cancel	取消	取消	Cancel
 scene.save	保存	儲存	Save
 seasons	跟随现实|春|夏|秋|冬	跟隨現實|春|夏|秋|冬	Auto|Spring|Summer|Autumn|Winter
 conditions	跟随现实|晴天|多云|阴天|雾天|下雨|雷雨|下雪	跟隨現實|晴天|多雲|陰天|霧天|下雨|雷雨|下雪	Auto|Clear|Cloudy|Overcast|Fog|Rain|Thunderstorm|Snow
-species	鲫鱼|鲤鱼|草鱼|青鱼|鲢鱼|鳙鱼|团头鲂|白条|翘嘴鲌|马口鱼|宽鳍鱲|彩石鲋|黄颡鱼|鲶鱼|乌鳢|鳜鱼|大口黑鲈|罗非鱼|红鲫|麦穗鱼|细鳞鲴|泥鳅|黄鳝|鳗鲡|虹鳟|褐鳟|白斑狗鱼|河鲈|丁鱥|镜鲤|月华锦鲤|雾岚龙鲈|流霞金鳟|星澜鳐鲤	鯽魚|鯉魚|草魚|青魚|鰱魚|鱅魚|團頭魴|白條|翹嘴鮊|馬口魚|寬鰭鱲|彩石鮒|黃顙魚|鯰魚|烏鱧|鱖魚|大口黑鱸|羅非魚|紅鯽|麥穗魚|細鱗鯝|泥鰍|黃鱔|鰻鱺|虹鱒|褐鱒|白斑狗魚|河鱸|丁鱥|鏡鯉|月華錦鯉|霧嵐龍鱸|流霞金鱒|星瀾魟鯉	Crucian Carp|Common Carp|Grass Carp|Black Carp|Silver Carp|Bighead Carp|Wuchang Bream|Sharpbelly|Topmouth Culter|Chinese Hooksnout|Pale Chub|Rosy Bitterling|Yellow Catfish|Catfish|Northern Snakehead|Mandarin Fish|Largemouth Bass|Tilapia|Red Crucian Carp|Topmouth Gudgeon|Smallscale Yellowfin|Pond Loach|Asian Swamp Eel|Freshwater Eel|Rainbow Trout|Brown Trout|Northern Pike|European Perch|Tench|Mirror Carp|Moonlit Koi|Mistveil Bass|Sunset Gold Trout|Starwake Koi
+species	鲫鱼|鲤鱼|草鱼|青鱼|鲢鱼|鳙鱼|团头鲂|白条|翘嘴鲌|马口鱼|宽鳍鱲|彩石鲋|黄颡鱼|鲶鱼|乌鳢|鳜鱼|大口黑鲈|罗非鱼|红鲫|麦穗鱼|细鳞鲴|泥鳅|黄鳝|鳗鲡|虹鳟|褐鳟|白斑狗鱼|河鲈|丁鱥|镜鲤|月华锦鲤|雾岚龙鲈|流霞金鳟|星澜鳐鲤|香鱼|溪红点鲑|柳根鱼|长春鳊|鳡鱼|长吻鮠|鲭鱼|真鲷|黄尾鰤|蓝鳍金枪鱼|石斑鱼|飞鱼|幽蓝灯笼鱼|星潮旗鱼	鯽魚|鯉魚|草魚|青魚|鰱魚|鱅魚|團頭魴|白條|翹嘴鮊|馬口魚|寬鰭鱲|彩石鮒|黃顙魚|鯰魚|烏鱧|鱖魚|大口黑鱸|羅非魚|紅鯽|麥穗魚|細鱗鯝|泥鰍|黃鱔|鰻鱺|虹鱒|褐鱒|白斑狗魚|河鱸|丁鱥|鏡鯉|月華錦鯉|霧嵐龍鱸|流霞金鱒|星瀾魟鯉|香魚|溪紅點鮭|柳根魚|長春鯿|鱤魚|長吻鮠|鯖魚|真鯛|黃尾鰤|藍鰭鮪魚|石斑魚|飛魚|幽藍燈籠魚|星潮旗魚	Crucian Carp|Common Carp|Grass Carp|Black Carp|Silver Carp|Bighead Carp|Wuchang Bream|Sharpbelly|Topmouth Culter|Chinese Hooksnout|Pale Chub|Rosy Bitterling|Yellow Catfish|Catfish|Northern Snakehead|Mandarin Fish|Largemouth Bass|Tilapia|Red Crucian Carp|Topmouth Gudgeon|Smallscale Yellowfin|Pond Loach|Asian Swamp Eel|Freshwater Eel|Rainbow Trout|Brown Trout|Northern Pike|European Perch|Tench|Mirror Carp|Moonlit Koi|Mistveil Bass|Sunset Gold Trout|Starwake Koi|Ayu|Brook Trout|Minnow|White Amur Bream|Yellowcheek|Longsnout Catfish|Mackerel|Red Sea Bream|Yellowtail|Bluefin Tuna|Grouper|Flying Fish|Azure Lanternfish|Star Tide Sailfish
 waters	各地湖泊|温水湖|冷水湖|暖水湖	各地湖泊|溫水湖|冷水湖|暖水湖	All lakes|Temperate lake|Cold lake|Warm lake
 periods	清晨|白天|傍晚|夜间	清晨|白天|傍晚|夜間	Dawn|Day|Dusk|Night
 baits	面团|嫩玉米|雾化饵|小鱼虾|螺肉|红虫	麵糰|嫩玉米|霧化餌|小魚蝦|螺肉|紅蟲	Dough|Sweetcorn|Groundbait|Fish & shrimp|Snail meat|Bloodworms
-lures	通用基础饵|偏爱谷物和水草的鱼|滤食性鱼类|追逐小鱼的猎手|底层大鱼|溪流鱼与夜行鱼	通用基礎餌|偏愛穀物和水草的魚|濾食性魚類|追逐小魚的獵手|底層大魚|溪流魚與夜行魚	All-purpose bait|Plant and grain eaters|Filter feeders|Predators that chase small fish|Large bottom feeders|Stream fish and night feeders
-tools	碳素长竿|静音线轮|探鱼浮漂	碳纖長竿|靜音捲線器|探魚浮標	Carbon rod|Quiet reel|Fish finder float
-effects	大鱼的咬钩权重提高 60%|下一竿起，平均等待更短|隐藏鱼的咬钩权重翻倍	大魚的上鉤權重提高 60%|下一竿起，平均等待更短|隱藏魚的上鉤權重加倍	Large fish get 60% more weight in the draw|Shorter average waits from the next cast|Doubles the draw weight of hidden fish
+lures	通用基础饵|偏爱谷物和水草的鱼|滤食性鱼类|追逐小鱼的猎手|底层大鱼|溪流鱼与夜行鱼	通用基礎餌|偏愛穀物和水草的魚|濾食性魚類|追逐小魚的獵手|底層大魚|溪流魚與夜行魚	All-purpose bait|Plant and grain eaters|Filter feeders|Small-fish predators|Large bottom feeders|Stream and night feeders
+tools	碳素长竿|静音线轮|探鱼浮漂|青竹支杆|藤编鱼篓|溪流竹竿|朝露飞轮|寻踪浮漂|磐石三脚架|深水鱼护|赤焰路亚竿|月影鼓轮|节气浮漂|夜光双叉架|细网鱼护	碳纖長竿|靜音捲線器|探魚浮標|青竹支架|藤編魚簍|溪流竹竿|朝露飛輪|尋蹤浮標|磐石三腳架|深水魚護|赤焰路亞竿|月影鼓輪|節氣浮標|夜光雙叉架|細網魚護	Carbon rod|Quiet reel|Fish finder float|Bamboo rest|Willow creel|Brook rod|Twilight reel|Scout float|Rock tripod|Deep keepnet|Ember rod|Moon drum|Season float|Glow fork|Fine keepnet
+effects	大型鱼种咬钩权重 +60%|下一竿起，平均等待更短|稀有隐藏鱼咬钩权重翻倍|全天鱼重 +5%，不超鱼种上限|所有渔获售价 +8%|小型鱼种咬钩权重 +80%|晨昏抛竿，等待时间缩短|未收集的普通鱼权重 +80%|雨雪天鱼重 +15%，不超上限|单条 ≥ 2 kg，售价 +15%|偏好当前鱼饵的鱼权重 +50%|夜间抛竿，等待时间缩短|当季鱼种咬钩权重 +70%|夜间鱼重 +12%，不超上限|单条 < 1 kg，售价 +20%	大型魚種上鉤權重 +60%|下一竿起，平均等待更短|稀有隱藏魚上鉤權重加倍|全天魚重 +5%，不超魚種上限|所有漁獲售價 +8%|小型魚種上鉤權重 +80%|晨昏拋竿，等待時間縮短|未收集的普通魚權重 +80%|雨雪天魚重 +15%，不超上限|單尾 ≥ 2 kg，售價 +15%|偏好目前魚餌的魚權重 +50%|夜間拋竿，等待時間縮短|當季魚種上鉤權重 +70%|夜間魚重 +12%，不超上限|單尾 < 1 kg，售價 +20%	+60% draw weight for large species|Shorter waits from the next cast|Doubles rare fish draw weight|+5% mass up to the species limit|All catches sell for 8% more|+80% draw weight for small species|Faster bites on dawn and dusk casts|+80% draw weight for missing common fish|+15% mass in rain or snow, up to the limit|+15% value for fish of 2 kg or more|+50% draw weight for fish that prefer this bait|Faster bites on night casts|+70% draw weight for in-season fish|+12% mass at night, up to the limit|+20% value for fish under 1 kg
 water.sample	本地示意	本機示意	Sample lake
 log.cast	已用免费面团抛竿，关掉窗口也能等鱼。	已用免費麵糰拋竿，關閉視窗也能等魚。	Line cast with dough. You can close the dock.
 log.recast	已换上{0}重新抛竿，等待时间已重置。	已換上{0}重新拋竿，等待時間已重設。	Recast with {0}. Timer restarted.
@@ -116,9 +142,8 @@ log.hidden	发现隐藏鱼	發現隱藏魚	Secret fish
 log.first	图鉴点亮	圖鑑已解鎖	New species
 log.catch	成功入篓	已放入魚簍	Caught
 error.read	存档读取失败，已停止写入以保护原文件	存檔讀取失敗，已停止寫入以保護原檔案	Cannot read your save. Saving is paused to protect your data.
-error.write	进度暂未写入磁盘，稍后自动重试	進度尚未寫入磁碟，稍後會自動重試	Progress not saved yet. LakeView will retry.
-fish.title	湖光 · 湖畔垂钓	湖光 · 湖畔垂釣	LakeView · Lakeside fishing
-fish.brand	湖畔垂钓	湖畔垂釣	Fishing
+error.write	进度暂未写入磁盘，稍后自动重试	進度尚未寫入磁碟，稍後會自動重試	Progress not saved yet. Four Seasons Fishing will retry.
+fish.title	四时闲钓 · 湖畔垂钓	四時閒釣 · 湖畔垂釣	Four Seasons Fishing · Lakeside fishing
 fish.tabs	钓台|鱼类图鉴|鱼篓|商店	釣台|魚類圖鑑|魚簍|商店	Dock|Fish guide|Basket|Shop
 fish.prev	上一页	上一頁	Prev
 fish.next	下一页	下一頁	Next
@@ -143,7 +168,13 @@ fish.alertOff	倒计时已关闭，仍可查看浮漂和托盘	倒數已關閉�
 fish.shortcut	咬钩时单击托盘图标，或在此按空格。	上鉤時按一下系統匣圖示，或按空白鍵。	Click the tray icon or press Space here.
 fish.log	垂钓记录	垂釣紀錄	Fishing log
 fish.toBasket	查看鱼篓   {0} 尾	查看魚簍   {0} 尾	View basket  ({0})
-guide.count	已收录  {0} / {1}     ·     选择剪影查看偏好	已收錄  {0} / {1}     ·     選擇剪影查看偏好	{0} / {1} found   ·   Select a silhouette for clues
+guide.all	已解锁水域	已解鎖水域	All unlocked
+guide.current	{0} · 当前	{0} · 目前	{0} · Here
+guide.progress	已收录 {0} 种  /  可见 {1} 种	已收錄 {0} 種  /  可見 {1} 種	{0} found  /  {1} visible species
+guide.filters	全部|已收录|未发现	全部|已收錄|未發現	All|Found|Missing
+guide.none	还没在这个范围内收录鱼种	這個範圍內還沒有收錄魚種	No catches for these waters yet
+guide.complete	当前可见的鱼种已全部收录	目前可見的魚種已全部收錄	All visible species collected
+guide.reset	查看全部	查看全部	Show all species
 guide.unknown	未发现	未發現	Undiscovered
 guide.clue	发现线索   ·   {0}	探索線索   ·   {0}	Clue   ·   {0}
 catch.switch	收鱼动画	收魚動畫	Catch animation
@@ -172,7 +203,31 @@ shop.price	{0} 湖币 / 包	{0} 湖幣 / 包	{0} coins / pack
 shop.bought	{0} +5 份，回到钓台即可换饵	{0} +5 份，回到釣台即可換餌	{0} +5. Choose your bait at the dock.
 shop.select	购买后在钓台选择要使用的鱼饵。	購買後在釣台選擇要使用的魚餌。	Choose your new bait at the dock.
 shop.gear	渔具升级	漁具升級	Gear upgrades
-shop.permanent	永久生效	永久生效	Permanent
-shop.equipped	已装备	已裝備	Equipped
+shop.colors	浮漂外观	浮標外觀	Float styles
+shop.palette	朱砂|琥珀|碧潮|晚樱	硃砂|琥珀|碧潮|晚櫻	Vermilion|Amber|Sea glass|Cherry bloom
+shop.colorHint	外观可免费换回，可搭配任意功能浮漂。	外觀可免費換回，可搭配任意功能浮標。	Switch freely. Styles do not affect gear bonuses.
+shop.confirm	确认 {0} 湖币	確認 {0} 湖幣	Buy for {0}?
+shop.use	换上	換上	Use
+shop.active	使用中	使用中	In use
+shop.remove	卸下	卸下	Remove
+shop.wear	装备	裝備	Equip
+shop.removed	已卸下{0}	已卸下{0}	Removed {0}
 shop.equip	已装备{0}	已裝備{0}	Equipped {0}
-shop.stack	每件限购一次，效果可以叠加。	每件限購一次，效果可以疊加。	Buy each item once. Effects stack.
+shop.stack	同类只装备一件，免费换装，不扣饵。	同類只裝備一件，免費換裝，不扣餌。	One per slot. Free swaps use no bait.
+shop.slots	鱼竿|线轮|浮漂|支撑杆|鱼护	釣竿|捲線器|浮標|支架|魚護	Rods|Reels|Floats|Rests|Nets
+tray.wallpaper	动态壁纸	動態桌布	Live wallpaper
+share.action	分享	分享	Share
+share.latest	分享本次鱼获	分享本次漁獲	Share catch
+share.title	鱼获分享	漁獲分享	Share catch
+share.copy	复制图片	複製圖片	Copy image
+share.save	另存为 PNG	另存為 PNG	Save as PNG
+share.back	返回鱼篓	返回魚簍	Back to basket
+share.hint	图片只在本机生成，不含城市和定位信息。	圖片只在本機產生，不含城市與定位資訊。	Created on this device. City and location data are omitted.
+share.copied	已复制图片，可以粘贴到聊天窗口了	已複製圖片，可以貼到聊天視窗了	Image copied. Paste it into your chat.
+share.saved	分享卡已保存	分享卡已儲存	Catch card saved
+share.error	操作失败，请重试或换一种保存方式。	操作失敗，請重試或換一種儲存方式。	Try again or use the other export option.
+share.record	垂钓手记	垂釣手記	ANGLING JOURNAL
+share.common	鱼获	漁獲	CATCH
+share.mass	重量	重量	Weight
+share.where	水域	水域	Water
+share.date	日期	日期	Date

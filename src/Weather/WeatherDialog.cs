@@ -33,10 +33,12 @@ internal sealed class WeatherDialog : Form
             Text=Ui.S("location.title"),
             Name="LocationPermission", StartPosition=FormStartPosition.CenterParent, Font=Font,
             FormBorderStyle=FormBorderStyle.FixedDialog, ShowInTaskbar=false,
-            AutoScaleMode=AutoScaleMode.Dpi, AutoScaleDimensions=new SizeF(96,96),
+            AutoScaleMode=AutoScaleMode.Dpi,
             BackColor=BackColor, ForeColor=ForeColor, MaximizeBox=false, MinimizeBox=false,
             ClientSize=new Size(460,222) })
         {
+            prompt.SuspendLayout();
+            prompt.AutoScaleDimensions=new SizeF(96,96);
             var title=new Label { Text=Ui.S("location.heading"),
                 AutoSize=false, Bounds=new Rectangle(19,15,428,32) };
             using (var heading=new Font(Font.FontFamily,12,FontStyle.Bold))
@@ -50,8 +52,13 @@ internal sealed class WeatherDialog : Form
                     BackColor=Color.FromArgb(15,107,101), ForeColor=Color.White, FlatStyle=FlatStyle.Flat,
                     DialogResult=DialogResult.OK, Bounds=new Rectangle(218,170,224,36) };
                 prompt.Controls.AddRange(new Control[]{title,explanation,cancel,open});
+                prompt.Load+=delegate {
+                    var area=Screen.FromControl(this).WorkingArea;
+                    if(!area.Contains(prompt.Bounds)) PanelTheme.Fit(prompt,area);
+                };
                 prompt.AcceptButton=open;
                 prompt.CancelButton=cancel;
+                prompt.ResumeLayout(true);
                 if (prompt.ShowDialog(this)==DialogResult.OK) openPrivacy();
             }
         }
@@ -70,16 +77,20 @@ internal sealed class WeatherDialog : Form
         this.weather = weather;
         locateCities=locate ?? WindowsLocation.Nearby;
         openPrivacy=privacy ?? OpenPrivacy;
+        SuspendLayout();
         Text = Ui.S("weather.title");
         Font = new Font(Ui.FontName, 10F);
-        BackColor = Color.FromArgb(245,248,247);
-        ForeColor = Color.FromArgb(22,59,61);
+        BackColor = PanelTheme.Paper;
+        ForeColor = PanelTheme.Ink;
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96,96);
         ClientSize = new Size(568,508);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = MinimizeBox = false;
+        AutoScroll=true;
+        Load+=delegate { PanelTheme.Fit(this,Screen.FromPoint(Cursor.Position).WorkingArea); };
+        status.AutoEllipsis=true;
         Place(status,"",20,14,528,49);
         Place(query,"",20,70,232,30);
         Place(search,"weather.search",260,66,86,32);
@@ -95,10 +106,7 @@ internal sealed class WeatherDialog : Form
         Link("MET Norway + GeoNames · CC BY 4.0","https://creativecommons.org/licenses/by/4.0/",216,327);
         Place(clear,"weather.clear",20,450,202,37);
         Place(apply,"weather.save",317,450,231,37);
-        apply.FlatAppearance.BorderSize = 0;
-        apply.BackColor = Color.FromArgb(15,107,101);
-        apply.ForeColor = Color.White;
-        apply.FlatStyle = FlatStyle.Flat;
+        foreach(var button in new[]{search,nearby,clear,apply}) PanelTheme.Style(button,button==apply);
         AcceptButton = search;
         query.TextChanged += delegate { results.Items.Clear(); Buttons(); };
         search.Click += async delegate { await Find(false); };
@@ -108,8 +116,16 @@ internal sealed class WeatherDialog : Form
         results.SelectedIndexChanged += delegate { Buttons(); };
         weather.Changed += ShowWeather;
         FormClosed += delegate { weather.Changed -= ShowWeather; };
-        ShowWeather();
+        ApplyLanguage();
         Buttons();
+        ResumeLayout(true);
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys key)
+    {
+        if(key==Keys.Escape) { Close(); return true; }
+        if(key==Keys.Enter && results.Focused && apply.Enabled) { apply.PerformClick(); return true; }
+        return base.ProcessCmdKey(ref msg,key);
     }
 
     private void Link(string text, string url,int x,int width)
@@ -133,6 +149,8 @@ internal sealed class WeatherDialog : Form
     {
         Text=Ui.S("weather.title");
         foreach(Control c in Controls) if(c.Tag is string) c.Text=Ui.S((string)c.Tag);
+        query.AccessibleName=Ui.S("weather.search");
+        results.AccessibleName=Ui.S("weather.select");
         results.BeginUpdate();
         try
         {

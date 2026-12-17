@@ -27,6 +27,42 @@ internal static class FishingTests
             b.Save("dist/fish-"+name+".png",ImageFormat.Png);
         }
     }
+    static void ShareCards()
+    {
+        var original=Ui.Choice;
+        try
+        {
+            using(var atlas=TackleArt.Read("fish.png"))
+            foreach(string lang in Ui.Codes.Skip(1))
+            {
+                Ui.Select(null,lang);
+                foreach(var fish in Fish.All)
+                {
+                    var item=new Landing{Id=fish.Id,Grams=(fish.Min+fish.Max)/2,Scene=fish.Scenes[0],
+                        Place="Private city",At=1797501600000L};
+                    using(var card=CatchCard.Render(item,atlas))
+                    {
+                        Assert(card.Size==new Size(1200,900),"share resolution");
+                        if(fish.Id==0 || fish.Id==35 || fish.Id==38 || fish.Id==46 || fish.Id==47)
+                            card.Save("dist/card-"+lang+"-"+fish.Id+".png",ImageFormat.Png);
+                        if(fish.Id==0)
+                        {
+                            item.Place="Other location";
+                            using(var copy=CatchCard.Render(item,atlas))
+                            using(var a=new MemoryStream())
+                            using(var b=new MemoryStream())
+                            {
+                                card.Save(a,ImageFormat.Png); copy.Save(b,ImageFormat.Png);
+                                Assert(a.ToArray().SequenceEqual(b.ToArray()),"city-independent PNG");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        finally { Ui.Select(null,original); }
+        Console.WriteLine("PASS: 144 catch cards, four waters, no city in export");
+    }
     static void Languages()
     {
         var initial=Ui.Choice;
@@ -39,11 +75,12 @@ internal static class FishingTests
                 Assert(Ui.Select(dir,code),"write language");
                 Ui.Select(null,"auto");
                 Ui.Load(dir);
-                Assert(Ui.Choice==code && Ui.Group("species").Length==34 &&
-                    Fish.All.Select(f=>f.Name).Distinct().Count()==34,"language and species");
+                Assert(Ui.Choice==code && Ui.Group("species").Length==48 &&
+                    Fish.All.Select(f=>f.Name).Distinct().Count()==48,"language and species");
+                Assert(Ui.Group("shop.palette").Length==FloatStyle.All.Length,"palette labels");
                 Assert(Fish.Baits.Length==Fish.Costs.Length && Fish.Lures.Length==Fish.Baits.Length &&
                     Fish.Tools.Length==Fish.Prices.Length && Fish.Effects.Length==Fish.Tools.Length,"inventory translations");
-                Assert(Fish.All.All(f=>f.Id==Fish.Mythic ? f.Hint==Ui.S("guide.stars") : f.Hint.Contains(Fish.Baits[f.Bait])),"species hints");
+                Assert(Fish.All.All(f=>f.IsMythic ? f.Hint.Contains(Ui.S("guide.stars")) : f.Hint.Contains(Fish.Baits[f.Bait])),"species hints");
                 Assert(!Ui.Select(dir,"unknown") && Ui.Choice==code,"invalid selection");
             }
             Ui.Select(dir,"zh-CN");
@@ -69,7 +106,7 @@ internal static class FishingTests
             File.WriteAllText(path,"unknown");
             Ui.Load(dir);
             Assert(Ui.Choice=="auto","recover invalid preference");
-            Console.WriteLine("PASS: language preference, fallback, 34 species, hints and gear");
+            Console.WriteLine("PASS: language preference, fallback, 48 species, hints and gear");
         }
         finally
         {
@@ -101,7 +138,7 @@ internal static class FishingTests
             File.WriteAllText(path,new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(legacy));
             var game=new FishingGame(path,new Random(31),water,now);
             Assert(game.Error==null && game.Data.CatchAnimation && game.Data.Wishes==0 &&
-                game.Data.Count.Length==34 && game.Data.Count[32]==32 && game.Data.Best[32]==42 &&
+                game.Data.Count.Length==48 && game.Data.Count[32]==32 && game.Data.Best[32]==42 &&
                 game.Data.Count[33]==0 && game.Data.Coins==712 && game.Data.Due==legacy.Due,"legacy 33 migration");
             var clock=new WishingStars(new ShortWait());
             Assert(!clock.Step(game,now,0,true) && !clock.Step(game,now+1000,1,true),"no early event");
@@ -121,19 +158,19 @@ internal static class FishingTests
             resumed.Advance(min);
             using(var panel=new FishDialog(resumed,delegate{}))
             {
-                Assert(resumed.Data.Hook.Id==Fish.Mythic && !panel.VisibleSpecies().Contains(Fish.Mythic) && bites==1,"hidden until reeled");
-                Assert(resumed.Lift(min+500) && !resumed.Lift(min+501) && panel.VisibleSpecies().Contains(Fish.Mythic) &&
-                    resumed.Data.Wishes==0 && resumed.Data.Stock[1]==3 && resumed.Data.Count[Fish.Mythic]==1,"one catch, one new cast");
+                Assert(resumed.Data.Hook.Id==Fish.Starwake && !panel.VisibleSpecies().Contains(Fish.Starwake) && bites==1,"hidden until reeled");
+                Assert(resumed.Lift(min+500) && !resumed.Lift(min+501) && panel.VisibleSpecies().Contains(Fish.Starwake) &&
+                    resumed.Data.Wishes==0 && resumed.Data.Stock[1]==3 && resumed.Data.Count[Fish.Starwake]==1,"one catch, one new cast");
             }
             var other=new FishingGame(null,new Random(10),water,now);
             other.Data.Due=now+7200000;
-            other.Data.Tools=2;
+            other.Data.Tools=2; other.Data.ReelOnCast=true;
             var fast=new WishingStars(new ShortWait());
             Assert(!fast.Step(other,now,0,true) && fast.Step(other,now+1000,1,true),"reel compensation");
             other.Wish(now+200000);
-            Assert(other.Wish(now+905000) && other.Data.Hook.Id==Fish.Mythic && other.Data.Due==now+905000,"instant mythic");
+            Assert(other.Wish(now+905000) && other.Data.Hook.Id==Fish.Starwake && other.Data.Due==now+905000,"instant mythic");
             other.Advance(other.Data.Due+FishingGame.Window);
-            Assert(other.Data.Wishes==0 && other.Data.Escaped==1 && other.Data.Count[Fish.Mythic]==0,"escape hides mythic");
+            Assert(other.Data.Wishes==0 && other.Data.Escaped==1 && other.Data.Count[Fish.Starwake]==0,"escape hides mythic");
             Assert(!other.Wish(other.Data.Due),"late star cannot replace regular bite");
             Console.WriteLine("PASS: legacy migration, wish clock, reel, reload, mythical hook, escape, guide");
         }
@@ -166,7 +203,7 @@ internal static class FishingTests
                     Assert(durations.Add(film.Duration) && film.Duration<6,"unique timing "+f.Id);
                     film.Paint(g,b.Size,1.4);
                     film.Paint(g,b.Size,2.65);
-                    if(f.Id==Fish.Mythic || f.Id==23 || f.Id==15) b.Save("dist/landing-"+f.Id+".png",ImageFormat.Png);
+                    if(f.IsMythic || f.Id==23 || f.Id==15) b.Save("dist/landing-"+f.Id+".png",ImageFormat.Png);
                     if(f.Id==1)
                     {
                         Directory.CreateDirectory("dist/landing-frames");
@@ -179,19 +216,451 @@ internal static class FishingTests
                 }
             }
         }
-        Console.WriteLine("PASS: 34 landing sequences, artwork, eligibility, software wishing stars");
+        Console.WriteLine("PASS: 48 landing sequences, artwork, eligibility, software wishing stars");
     }
+    static void Waters()
+    {
+        var rng=new Random(1928);
+        int rolls=0;
+        foreach(WaterScene scene in Enum.GetValues(typeof(WaterScene)))
+        {
+            var seen=new bool[Fish.All.Length];
+            foreach(int lat in new[]{12,30,55})
+            foreach(int weather in new[]{0,2,3,45,63,95,73})
+            foreach(int month in new[]{1,4,7,10})
+            foreach(int hour in new[]{6,12,18,23})
+            foreach(int bait in Enumerable.Range(0,Fish.Baits.Length))
+            {
+                var w=Water(lat,113,hour,month,weather).In(scene);
+                var sample=w.Preview(rolls);
+                Assert(sample.LivesIn(scene) && !sample.Secret,"preview pool");
+                Assert(w.MythicFish.Id==(scene==WaterScene.Sea ? Fish.Sailfish : Fish.Starwake),"mythic habitat");
+                foreach(var f in Fish.All)
+                {
+                    Assert(f.LivesIn(WaterScene.Sea)==(f.Id>=40),"saltwater boundary");
+                    if(!f.LivesIn(scene) || f.IsMythic) Assert(w.Weight(f,bait,7)==0,"no cross-map weight");
+                }
+                for(int n=0;n<4;n++)
+                {
+                    var result=w.Pick(rng,bait,n==0?0:7);
+                    Assert(result.LivesIn(scene) && !result.IsMythic,"map isolation");
+                    seen[result.Id]=true;
+                    rolls++;
+                }
+            }
+            Assert(Fish.All.All(f=>seen[f.Id]==(f.LivesIn(scene)&&!f.IsMythic)),"all ordinary and rare species reachable "+scene);
+        }
+        long now=FishingGame.Now;
+        string file=Path.GetFullPath("dist/diagnostics/"+Guid.NewGuid().ToString("N")+".json");
+        var lake=Water(28,113,7,4,0);
+        var sea=lake.In(WaterScene.Sea);
+        try
+        {
+            var fresh=new FishingGame(file,rng,lake,now);
+            fresh.Data.Count[0]=8;
+            fresh.Notifications();
+            Assert(!new FishingGame(file,rng,sea,now).Data.Unlocked(WaterScene.Stream),"new save cannot inherit old milestones");
+            foreach(var stage in new[]{1,2,3})
+            {
+                var old=new {Start=now,Due=now+3600000,Stock=new int[6],
+                    Count=new[]{stage==1 ? 5 : 8}.Concat(new int[stage==1 ? 33 : 47]).ToArray(),
+                    Best=new int[stage==1 ? 34 : 48],StreamCatches=stage==3 ? 2 : 0,RiverCatches=stage==3 ? 2 : 0};
+                File.WriteAllText(file,new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(old));
+                var migrated=new FishingGame(file,rng,sea,now);
+                migrated.Notifications();
+                var copy=new FishingGame(file,rng,sea,now).Data;
+                Assert(copy.LegacyStage==stage && copy.Unlocked(WaterScene.Stream) &&
+                    copy.Unlocked(WaterScene.River)==(stage>=2) && copy.Unlocked(WaterScene.Sea)==(stage==3),"preserve existing maps");
+            }
+            var legacy=new {Start=now,Due=now+3600000,Stock=new[]{0,5,0,0,0,0},
+                Count=new[]{2}.Concat(new int[33]).ToArray(),Best=new[]{480}.Concat(new int[33]).ToArray(),Coins=103,Bait=1,Wishes=1};
+            File.WriteAllText(file,new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(legacy));
+            var game=new FishingGame(file,rng,sea,now);
+            var d=game.Data;
+            Assert(game.Error==null && d.Total==2 && d.Best[0]==480 && d.Count.Length==48 &&
+                game.Water.Scene==WaterScene.Lake && d.Coins==103 && d.Due==legacy.Due && d.Stock[1]==5 &&
+                d.Wishes==1 && !d.Unlocked(WaterScene.Stream),"legacy 34 and locked startup");
+            game.Advance(d.Due+FishingGame.Window);
+            Assert(d.Total==2 && !d.Unlocked(WaterScene.Stream),"escapes do not count");
+            // A migrated save below the old threshold cannot unlock on a later restart.
+            d.Count[0]=6;
+            game.Notifications();
+            game=new FishingGame(file,rng,sea,now);
+            d=game.Data;
+            Assert(d.LegacyStage==0 && !d.Unlocked(WaterScene.Stream),"restart cannot grant legacy access");
+            foreach(var target in new[]{
+                new {Scene=WaterScene.Stream,Total=10,Species=6,Stream=0,River=0},
+                new {Scene=WaterScene.River,Total=25,Species=12,Stream=8,River=0},
+                new {Scene=WaterScene.Sea,Total=50,Species=20,Stream=12,River=12}})
+            {
+                var map=target.Scene==WaterScene.Stream ? WaterScene.Lake :
+                    target.Scene==WaterScene.River ? WaterScene.Stream : WaterScene.River;
+                Array.Clear(d.Count,0,d.Count.Length);
+                d.Count[0]=target.Total-target.Species+1;
+                for(int i=1;i<target.Species;i++) d.Count[i]=1;
+                d.StreamCatches=target.Stream; d.RiverCatches=target.River;
+                Assert(d.Unlocked(target.Scene),"exact threshold "+target.Scene);
+                d.Count[1]--; d.Count[0]++;
+                Assert(!d.Unlocked(target.Scene),"species required");
+                d.Count[1]++; d.Count[0]-=2;
+                Assert(!d.Unlocked(target.Scene),"total required");
+                d.Count[0]++;
+                if(target.Stream>0)
+                {
+                    d.StreamCatches--;
+                    Assert(!d.Unlocked(target.Scene),"stream required");
+                    d.StreamCatches++;
+                }
+                if(target.River>0)
+                {
+                    d.RiverCatches--;
+                    Assert(!d.Unlocked(target.Scene),"wide river required");
+                    d.RiverCatches++;
+                }
+                d.Count[0]--;
+                if(map==WaterScene.Stream) d.StreamCatches--;
+                if(map==WaterScene.River) d.RiverCatches--;
+                long due=d.Due;
+                int bait=d.Stock[1];
+                game.Water=lake.In(map);
+                Assert(game.Water.Scene==map && d.Due==due && d.Stock[1]==bait && !d.Unlocked(target.Scene),"change without recast");
+                game.Advance(due);
+                game.Water=sea;
+                Assert(d.Hook.Scene==map && game.Water.Scene==map && d.Hook.Species.LivesIn(map),"lock during bite");
+                Assert(game.Lift(due+1) && !game.Lift(due+2) && game.Sell(d.Last),"one catch, one sale");
+                Assert(d.Unlocked(target.Scene),"land to unlock");
+            }
+            game=new FishingGame(file,rng,sea,game.Data.Start);
+            d=game.Data;
+            Assert(game.Water.Scene==WaterScene.Sea && d.Unlocked(WaterScene.Sea) && d.Bag.Count==0 &&
+                d.Total==50 && d.StreamCatches==12 && d.RiverCatches==12,"permanent unlock after selling and reload");
+            using(var panel=new FishDialog(game,delegate{}))
+            {
+                Assert(panel.VisibleSpecies().SequenceEqual(Enumerable.Range(40,6)),"sea silhouettes only");
+                game.Advance(d.Due);
+                game.Water=lake;
+                Assert(game.Water.Scene==WaterScene.Sea && d.Hook.Id>=40 && game.Lift(d.Due+1),"sea bite stays in sea");
+                long start=d.Start;
+                game.Wish(start+1);game.Wish(start+2);game.Wish(start+3);
+                game.Advance(d.Due);
+                Assert(d.Hook.Id==47 && !panel.VisibleSpecies().Contains(47),"sea mythic remains hidden");
+                var copy=new FishingGame(file,rng,lake,d.Due+1);
+                Assert(copy.Water.Scene==WaterScene.Sea && copy.Data.Hook.Id==47 && copy.Lift(d.Due+1),"resume marine hook");
+                Assert(copy.Data.Last.DisplayPlace.Contains(SceneOptions.WaterNames[(int)WaterScene.Sea]),"catch map");
+                Shot(copy,1,"sea-guide",d.Due+2);
+                Shot(copy,2,"sea-bag",d.Due+2);
+            }
+        }
+        finally
+        {
+            foreach(string suffix in new[]{"",".bak",".next"}) if(File.Exists(file+suffix))File.Delete(file+suffix);
+        }
+        Console.WriteLine("PASS: {0} habitat rolls, unlocks, legacy 34, sales, reload, preview and sea mythic",rolls);
+    }
+
+    // One city per run, no paid bait, no wishes, every bite landed. Move
+    // through the newly unlocked waters and sell each catch immediately.
+    internal static int Balance()
+    {
+        const int runs=60;
+        foreach(int lat in new[]{12,30,55})
+        {
+            var stream=new int[runs]; var river=new int[runs]; var sea=new int[runs];
+            var gear=new int[runs]; var hours=new double[runs];
+            for(int i=0;i<runs;i++)
+            {
+                var start=new DateTimeOffset(2026,1+i%12,1,i%24,0,0,TimeSpan.Zero);
+                var city=new WeatherCity{name="sample",latitude=lat,longitude=92+i};
+                var game=new FishingGame(null,new Random(17+i+lat*100),
+                    FishingWater.At(city,start,SeasonChoice.Auto,null),start.ToUnixTimeMilliseconds());
+                var data=game.Data;
+                while(data.Total<300 && !data.Unlocked(WaterScene.Sea))
+                {
+                    var map=stream[i]==0 ? WaterScene.Lake :
+                        data.StreamCatches<12 ? WaterScene.Stream :
+                        river[i]==0 ? WaterScene.Lake :
+                        data.RiverCatches<12 ? WaterScene.River : (WaterScene)(data.Total%3);
+                    var at=DateTimeOffset.FromUnixTimeMilliseconds(data.Due);
+                    var code=new[]{0,2,3,63,2,0,45}[(i+data.Total/4)%7];
+                    game.Water=FishingWater.At(city,at,SeasonChoice.Auto,new WeatherReading{weather_code=code},map);
+                    Assert(game.Water.Scene==map && game.Lift(data.Due+1) && game.Sell(data.Last),"progression cast");
+                    if(gear[i]==0 && data.Coins>=Fish.Prices.Take(Tackle.Slots).Sum()) gear[i]=data.Total;
+                    if(stream[i]==0 && data.Unlocked(WaterScene.Stream)) stream[i]=data.Total;
+                    if(river[i]==0 && data.Unlocked(WaterScene.River)) river[i]=data.Total;
+                }
+                Assert(data.Unlocked(WaterScene.Sea) && stream[i]>=10 && river[i]>=25 && data.Total>=50,"reachable sea lat="+lat+" seed="+i+" total="+data.Total+" species="+data.Species+" stream="+stream[i]+"/"+data.StreamCatches+" river="+river[i]+"/"+data.RiverCatches);
+                sea[i]=data.Total;
+                hours[i]=(data.Start-start.ToUnixTimeMilliseconds())/3600000.0;
+            }
+            Array.Sort(gear); Array.Sort(stream); Array.Sort(river); Array.Sort(sea); Array.Sort(hours);
+            Console.WriteLine("lat={0} runs={1} median catches stream={2} river={3} sea={4} gear={5} sea_p90={6} medianHours={7:F1}",
+                lat,runs,stream[runs/2],river[runs/2],sea[runs/2],gear[runs/2],sea[runs*9/10-1],hours[runs/2]);
+        }
+        Economy(0,1,0);
+        Economy(30,4,15);
+        Economy(68,6,30);
+        return 0;
+    }
+
+    // These are scenarios, not telemetry. Keep player choices on a separate
+    // random stream so a change to the catch algorithm cannot change the policy.
+    static void Economy(int missed,int batch,int change)
+    {
+        const int runs=90;
+        var gear=new int[runs]; var hours=new double[runs]; var balance=new int[runs];
+        var sea=new int[runs]; var spending=new int[runs];
+        for(int i=0;i<runs;i++)
+        {
+            var start=new DateTimeOffset(2026,1+i%12,1,i%24,0,0,TimeSpan.Zero);
+            var city=new WeatherCity{name="sample",latitude=new[]{12,30,55}[i%3],longitude=92+i};
+            var choices=new Random(700+i);
+            var game=new FishingGame(null,new Random(100+i),FishingWater.At(city,start,SeasonChoice.Auto,null),
+                start.ToUnixTimeMilliseconds());
+            var d=game.Data;
+            int revenue=0;
+            while(d.Total<100 && d.Escaped<1000)
+            {
+                var map=d.Unlocked(WaterScene.Sea) ? WaterScene.Sea :
+                    !d.Unlocked(WaterScene.Stream) ? WaterScene.Lake :
+                    d.StreamCatches<12 ? WaterScene.Stream :
+                    !d.Unlocked(WaterScene.River) ? WaterScene.Lake :
+                    d.RiverCatches<12 ? WaterScene.River : (WaterScene)(d.Total%3);
+                long now=d.Start;
+                var code=new[]{0,2,3,63,2,0,45}[(i+(d.Total+d.Escaped)/4)%7];
+                game.Water=FishingWater.At(city,DateTimeOffset.FromUnixTimeMilliseconds(now),SeasonChoice.Auto,
+                    new WeatherReading{weather_code=code},map);
+                if(change>0 && (d.Bait==0 || choices.Next(100)<change))
+                {
+                    int id=choices.Next(1,Fish.Baits.Length);
+                    if(d.Stock[id]==0 && game.Buy(id,false,now)) spending[i]+=Fish.Costs[id];
+                    if(d.Stock[id]>0) Assert(game.Equip(id,now+60000),"paid recast");
+                }
+                now=d.Due;
+                game.Water=FishingWater.At(city,DateTimeOffset.FromUnixTimeMilliseconds(now),SeasonChoice.Auto,
+                    new WeatherReading{weather_code=code},map);
+                if(choices.Next(100)<missed)
+                {
+                    game.Advance(now+FishingGame.Window);
+                    Assert(d.Hook==null && d.Bait==0,"missed bite returns to dough");
+                    continue;
+                }
+                now+=choices.Next(1,300000);
+                Assert(game.Lift(now),"economic simulation landing");
+                if(d.Bag.Count>=batch || d.Total==100)
+                    foreach(var fish in d.Bag.ToArray())
+                    {
+                        revenue+=fish.Value;
+                        Assert(game.Sell(fish),"batch sale");
+                    }
+                for(int j=0;j<Fish.Prices.Length;j++) game.Buy(j,true,now);
+                if(gear[i]==0 && (d.Tools&31)==31)
+                {
+                    gear[i]=d.Total;
+                    hours[i]=(now-start.ToUnixTimeMilliseconds())/3600000.0;
+                }
+                if(sea[i]==0 && d.Unlocked(WaterScene.Sea)) sea[i]=d.Total;
+            }
+            Assert(d.Total==100 && gear[i]>0 && d.Coins==80+revenue-Fish.Prices.Where((cost,id)=>(d.Tools&(1<<id))!=0).Sum()-spending[i] &&
+                d.Stock.All(n=>n>=0),"100 catches and balanced ledger");
+            balance[i]=d.Coins;
+        }
+        Array.Sort(gear); Array.Sort(hours); Array.Sort(balance); Array.Sort(spending);
+        Console.WriteLine("Economy runs={0} missed={1}% batch={2} change={3}% median gearCatch={4} gearHours={5:F1} gearP90={6} baitCost100={7} coins100={8} coinsP10={9} seaReached={10}",
+            runs,missed,batch,change,gear[runs/2],hours[runs/2],gear[runs*9/10-1],spending[runs/2],
+            balance[runs/2],balance[runs/10-1],sea.Count(n=>n>0));
+    }
+
+    static void GearChanges()
+    {
+        long now=FishingGame.Now;
+        var water=Water(28,113,7,4,0);
+        string file=Path.GetFullPath("dist/diagnostics/"+Guid.NewGuid().ToString("N")+".json");
+        Func<FishingGame> load=()=>new FishingGame(file,new Random(13),water,now);
+        try
+        {
+            var legacy=new { Tools=3,Coins=280,Start=now,Due=now+3600000,Stock=new[]{0,4,0,0,0,0},
+                Count=new int[48],Best=new int[48],Bait=1,Wishes=1 };
+            File.WriteAllText(file,new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(legacy));
+            var game=load();
+            var d=game.Data;
+            Assert(d.EquippedTools==3 && d.ReelOnCast==true && !game.ToggleGear(-1,now) &&
+                !game.ToggleGear(2,now) && !game.ToggleGear(3,now),"legacy loadout and ownership");
+            Assert(game.Buy(2,true,now) && d.EquippedTools==7 && d.Coins==0,"purchase equips");
+            for(int i=0;i<3;i++) Assert(game.ToggleGear(i,now+1),"put away gear");
+            game=load(); d=game.Data;
+            Assert(d.Tools==7 && d.EquippedTools==0 && d.Coins==0 && d.ReelOnCast==true && d.Bait==1 &&
+                d.Wishes==1 && d.Stock[1]==4 && d.Start==legacy.Start && d.Due==legacy.Due,"stored gear reload keeps cast");
+            d.Coins=1000;
+            Assert(!game.Buy(0,true,now+2) && d.Coins==1000,"no duplicate purchase");
+            Assert(game.Lift(d.Due+1) && d.ReelOnCast==false && d.Stock[1]==3,"next cast without reel");
+            long due=d.Due;
+            Assert(game.ToggleGear(1,d.Start+1) && d.ReelOnCast==false && d.Due==due,"late reel no retroactive bonus");
+            game.Advance(due);
+            var hook=d.Hook;
+            Assert(hook!=null && game.ToggleGear(0,due+10) && game.ToggleGear(2,due+20) && d.Hook==hook &&
+                d.Due==due && d.Coins==1000 && d.EquippedTools==7,"gear switch never rerolls");
+            Assert(game.Lift(due+30) && d.ReelOnCast==true && d.Stock[1]==2,"next cast with reel");
+            game.Toggle(due+40);
+            Assert(!game.ToggleGear(0,due+50) && load().Data.EquippedTools==7,"disabled guard");
+            game.Toggle(due+60);
+            d.Coins=Fish.Prices.Skip(3).Sum();
+            long start=d.Start,deadline=d.Due;
+            for(int id=3;id<Fish.Prices.Length;id++)
+            {
+                int mask=Tackle.Mask(id%Tackle.Slots);
+                int unchanged=d.EquippedTools&~mask;
+                Assert(game.Buy(id,true,start+100) && !game.Buy(id,true,start+100) &&
+                    d.EquippedTools==(unchanged|(1<<id)),"exclusive slot "+id);
+            }
+            Assert(d.Coins==0 && d.Due==deadline && d.CastScale==.81 && d.Stock[1]==2,"swaps preserve cast");
+            game=load(); d=game.Data;
+            Assert(d.Tools==32767 && d.EquippedTools==(31<<10),"all models saved");
+            for(int slot=0;slot<5;slot++)
+                Assert(game.ToggleGear(slot,start+101) && Tackle.Model(d.EquippedTools,slot)==1,"wear first set");
+            water.Band=3;
+            game.Advance(deadline);
+            Assert(d.Hook.BonusPercent==8 && game.ToggleGear(14,deadline+1) && game.ToggleGear(11,deadline+1) &&
+                game.Lift(deadline+2) && d.Last.BonusPercent==8 && d.CastScale==.68,"locked price and night reel");
+            game=load(); d=game.Data;
+            var sold=d.Bag.Last();
+            Assert(sold.BonusPercent==8 && sold.Value>sold.Species.Value(sold.Grams) && game.Sell(sold) &&
+                d.Coins==sold.Value && d.CastScale==.68,"bonus after reload");
+            Assert(Tackle.SaleBonus(1<<9,1999)==0 && Tackle.SaleBonus(1<<9,2000)==15 &&
+                Tackle.SaleBonus(1<<14,999)==20 && Tackle.SaleBonus(1<<14,1000)==0,"net boundaries");
+            var fish=Fish.All.First(f=>f.Max>4000 && !f.Secret && f.LivesIn(water.Scene) && water.Weight(f,0,0)>0);
+            water.Weather=5;
+            Assert(water.Mass(fish,.5,1<<8)>water.Mass(fish,.5,1<<13) &&
+                water.Mass(fish,.5,1<<13)>water.Mass(fish,.5,1<<3) &&
+                water.Mass(fish,1,1<<8)==fish.Max,"rest bonuses and cap");
+            water.Band=0;
+            Assert(water.ReelScale(1<<6)==.75 && water.ReelScale(1<<11)==1,"dawn reel");
+            d.Count[fish.Id]=0;
+            water.Season=fish.Seasons[0]-'0';
+            Assert(water.Weight(fish,fish.Bait,1<<10)>water.Weight(fish,fish.Bait,0) &&
+                water.Weight(fish,0,1<<12)>water.Weight(fish,0,0) &&
+                water.Weights(0,1<<7,d)[fish.Id]>water.Weights(0,0,d)[fish.Id],"rod and probes");
+            Console.WriteLine("PASS: 15 models, five independent slots, catch value, reels and weight limits");
+            Console.WriteLine("PASS: legacy equipment, storage, free reuse, timer, wishes, bait and locked bite");
+        }
+        finally { File.Delete(file); File.Delete(file+".bak"); }
+    }
+
+    static void FloatShop()
+    {
+        string file=Path.GetFullPath("dist/diagnostics/"+Guid.NewGuid().ToString("N")+".json");
+        var w=Water(28,113,7,4,0);
+        long now=FishingGame.Now;
+        Func<FishingGame> load=()=>new FishingGame(file,new Random(14),w,now);
+        try
+        {
+            var game=load();
+            var d=game.Data;
+            Assert(d.FloatIndex==0 && !game.SelectFloat(-1,true) && !game.SelectFloat(4,true) &&
+                !game.SelectFloat(1,true) && d.Coins==80,"default and insufficient funds");
+            d.Coins=5100;
+            var due=d.Due;
+            var stock=(int[])d.Stock.Clone();
+            game.Wish(now+1000);
+            for(int i=1;i<FloatStyle.All.Length;i++)
+                Assert(!game.SelectFloat(i,false) && game.SelectFloat(i,true) && game.SelectFloat(i,true) &&
+                    d.FloatIndex==i && d.OwnsFloat(i),"confirmed once");
+            game=load(); d=game.Data;
+            Assert(d.Coins==0 && d.FloatIndex==3 && d.Tools==0 && d.Due==due && d.Wishes==1 &&
+                d.Stock.SequenceEqual(stock),"cosmetic reload preserves cast");
+            game.Advance(due);
+            var hook=d.Hook;
+            Assert(hook!=null && game.SelectFloat(0,false) && game.SelectFloat(2,false) &&
+                d.Hook==hook && d.Due==due && d.Coins==0,"free switch during bite");
+            game.Toggle(due+1);
+            Assert(!game.SelectFloat(0,false),"no purchases when disabled");
+            Console.WriteLine("PASS: float purchase, persistence, free switch and active bite");
+        }
+        finally { File.Delete(file); File.Delete(file+".bak"); }
+    }
+
+    static void DiscoveryBonus()
+    {
+        var d=new FishingSave {LegacyStage=0};
+        var water=Water(55,0,7,4,0);
+        var original=water.Weights(0,7,null);
+        d.Count[0]=9;
+        Assert(!d.NeedsSpecies && original.SequenceEqual(water.Weights(0,7,d)),"no early discovery boost");
+        d.Count[0]++;
+        var raised=water.Weights(0,7,d);
+        Assert(d.NeedsSpecies && Math.Abs(raised.Sum()-original.Sum())<1e-8 &&
+            Math.Abs(raised[1]/raised[0]-2*original[1]/original[0])<1e-8,"ordinary species relative weight");
+        Assert(Fish.All.All(f=> (!f.Secret && original[f.Id]!=0) || raised[f.Id]==original[f.Id]),
+            "preserve secrets, mythology and excluded habitats");
+        for(int i=1;i<=5;i++) d.Count[i]=1;
+        Assert(d.Unlocked(WaterScene.Stream) && !d.NeedsSpecies,"stop bonus after unlock");
+        d.Count[0]=20;
+        Assert(!d.NeedsSpecies,"per-water requirement still outstanding");
+        d.StreamCatches=8;
+        Assert(d.NeedsSpecies,"wide river species requirement");
+        Console.WriteLine("PASS: discovery boost only for eligible ordinary species at a milestone");
+    }
+
+    static void SaveRecovery()
+    {
+        var dir=Path.GetFullPath("dist/diagnostics/"+Guid.NewGuid().ToString("N"));
+        var path=Path.Combine(dir,"fishing.json");
+        long now=FishingGame.Now;
+        Func<FishingGame> load=()=>new FishingGame(path,new Random(9),Water(30,117,8,7,0),now);
+        try
+        {
+            var game=load();
+            Assert(File.Exists(path+".bak"),"first cast has a backup");
+            game.Buy(1,false,now);
+            game.Equip(1,now+1000);
+            game.Notifications();
+            string good=File.ReadAllText(path+".bak");
+            using(var lease=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.None))
+                Assert(!load().Active,"inaccessible save never rolled back");
+            File.WriteAllText(path,"{}");
+            var recovered=load();
+            Assert(recovered.Data.Message=="log.restored" && recovered.Data.Stock[1]==4 &&
+                recovered.Data.Due==game.Data.Due && recovered.Data.Coins==game.Data.Coins &&
+                File.ReadAllText(path+".bak")==good && Directory.GetFiles(dir,"*.damaged-*").Length==1,"preserve valid backup and quarantine corrupt save");
+            File.Delete(path);
+            Assert(load().Data.Stock[1]==4 && File.Exists(path),"missing main file");
+            File.WriteAllText(path,"{");
+            File.WriteAllText(path+".bak","null");
+            var broken=load();
+            broken.Toggle(now);
+            broken.Advance(now+50000);
+            Assert(!broken.Active && broken.Error!=null && !broken.Buy(1,false,now) &&
+                File.ReadAllText(path)=="{" && File.ReadAllText(path+".bak")=="null","unreadable files untouched");
+            File.WriteAllText(path+".next",good);
+            Assert(load().Data.Stock[1]==4 && load().Active && File.ReadAllText(path+".next")==good,
+                "interrupted write recovery");
+            Console.WriteLine("PASS: initial backup, missing, corrupt and interrupted saves");
+        }
+        finally
+        {
+            if(Directory.Exists(dir))
+            {
+                foreach(var file in Directory.GetFiles(dir)) File.Delete(file);
+                Directory.Delete(dir);
+            }
+        }
+    }
+
     internal static void Run()
     {
+        SaveRecovery();
+        GearChanges();
+        ShareCards();
+        FloatShop();
+        DiscoveryBonus();
         Languages();
-        Wishes(); Film();
-        Assert(Fish.All.Length==34 && Fish.All.Select((f,i)=>f.Id==i && f.Min>0 && f.Max>f.Min).All(x=>x),"species data");
+        Wishes(); Waters(); Film();
+        Assert(Fish.All.Length==48 && Fish.All.Select((f,i)=>f.Id==i && f.Min>0 && f.Max>f.Min).All(x=>x),"species data");
         var water=Water(28,113,7,4,0);
         var random=new Random(128);
         double total=0,min=600,max=0;
         foreach(int h in new[]{6,12,18,22})
         foreach(int weather in new[]{0,2,3,45,63,95,73})
-        foreach(int tools in new[]{0,7})
+        foreach(int tools in new[]{0,7,1<<6,1<<11})
         {
             var w=Water(28,113,h,4,weather);
             double sum=0;
@@ -204,7 +673,7 @@ internal static class FishingTests
             Assert(sum/5000>=60 && sum/5000<=120,"mean per condition");
             total+=sum;
         }
-        Console.WriteLine("280000 waits (minutes) avg={0:F2} min={1:F2} max={2:F2}",total/280000,min,max);
+        Console.WriteLine("560000 waits (minutes) avg={0:F2} min={1:F2} max={2:F2}",total/560000,min,max);
         var carp=Fish.All[1];var grass=Fish.All[2];
         double baseWeight=water.Weight(grass,0,0);
         Assert(water.Weight(carp,1,0)>water.Weight(carp,0,0),"preferred food");
@@ -215,7 +684,7 @@ internal static class FishingTests
         Assert(Water(-41,114,7,4,0).Season==3 && Water(47,114,7,4,0).Weight(Fish.All[17],1,0)==0,"south / polar habitat");
         var found=new bool[Fish.All.Length];
         for(int n=0;n<12000;n++)found[water.Pick(random,n%6,7).Id]=true;
-        Assert(found.Take(Fish.Mythic).All(b=>b) && !found[Fish.Mythic],"ordinary rolls exclude mythic");
+        Assert(Fish.All.All(f=>found[f.Id]==(f.LivesIn(WaterScene.Lake) && !f.IsMythic)),"ordinary rolls exclude mythic");
         long now=FishingGame.Now;
         string file=Path.GetFullPath("dist/diagnostics/"+Guid.NewGuid().ToString("N")+".json");
         try

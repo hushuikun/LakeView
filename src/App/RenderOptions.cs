@@ -11,6 +11,7 @@ internal sealed class RenderOptions
     internal static readonly int[] Rates={0,8,15,24,30,60};
     public RenderQuality Quality { get; set; }
     public int FrameLimit { get; set; }
+    public bool WallpaperOff { get; set; }
     public bool BatterySaver { get; set; }
 
     public RenderOptions() { BatterySaver=true; }

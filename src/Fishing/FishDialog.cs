@@ -8,15 +8,24 @@ using System.Collections.Generic;
 using System.Windows.Forms;
 
 // Coordinates are in a fixed design space, scaled once for DPI and small screens.
-internal sealed class FishDialog : Form
+internal sealed partial class FishDialog : Form
 {
     const int W=864,H=618;
     readonly FishingGame game;
     readonly Action lift;
-    readonly Bitmap plates, banner;
+    readonly Bitmap plates, banner, tackle;
     readonly List<KeyValuePair<Rectangle,Action>> hits=new List<KeyValuePair<Rectangle,Action>>();
     int tab,page,selection,focus=-1;
+    enum Discovery { All, Found, Missing }
+    Discovery discovery;
+    WaterScene? selectedWater;
+    WaterScene guideScene;
+    static readonly WaterScene[] route={WaterScene.Lake,WaterScene.Stream,WaterScene.River,WaterScene.Sea};
     Landing confirm;
+    bool styles;
+    int gearSlot;
+    int confirmStyle=-1;
+    Rectangle? keyboardTarget;
     Graphics g;
     Point mouse=new Point(-1,-1);
     string feedback="";
@@ -33,6 +42,7 @@ internal sealed class FishDialog : Form
     internal FishDialog(FishingGame value,Action reel)
     {
         game=value; lift=reel;
+        ResetGuide();
         Text=Ui.S("fish.title");
         FormBorderStyle=FormBorderStyle.FixedSingle; MaximizeBox=false;
         StartPosition=FormStartPosition.CenterScreen; AutoScaleMode=AutoScaleMode.None;
@@ -40,10 +50,17 @@ internal sealed class FishDialog : Form
         using(var dc=CreateGraphics())
         {
             var area=Screen.FromPoint(Cursor.Position).WorkingArea;
-            float scale=Math.Min(dc.DpiX/96f,Math.Min((area.Height-58f)/H,(area.Width-20f)/W));
-            ClientSize=new Size((int)(W*scale),(int)(H*scale));
+            Fit(area,dc.DpiX/96f);
         }
-        plates=LoadImage("fish.png"); banner=LoadImage("fishing-banner.jpg");
+        tackle=TackleArt.Read("tackle.png"); plates=LoadImage("fish.png"); banner=LoadImage("fishing-banner.jpg");
+    }
+    internal void Fit(Rectangle area,float scale)
+    {
+        var frame=SizeFromClientSize(Size.Empty);
+        scale=Math.Min(scale,Math.Min((area.Height-frame.Height-12f)/H,(area.Width-frame.Width-12f)/W));
+        ClientSize=new Size(Math.Max(1,(int)(W*scale)),Math.Max(1,(int)(H*scale)));
+        StartPosition=FormStartPosition.Manual;
+        Location=new Point(area.Left+(area.Width-Width)/2,area.Top+(area.Height-Height)/2);
     }
     protected override void Dispose(bool disposing)
     {
@@ -53,27 +70,62 @@ internal sealed class FishDialog : Form
         try { base.Dispose(disposing); }
         finally
         {
-            if(release) { if(plates!=null)plates.Dispose(); if(banner!=null)banner.Dispose(); }
+            if(release) { CloseShare(); if(tackle!=null)tackle.Dispose(); if(plates!=null)plates.Dispose(); if(banner!=null)banner.Dispose(); }
         }
     }
     internal void ApplyLanguage()
     {
         Text=Ui.S("fish.title");
+        if(shared!=null) Share(shared);
         until=0;
         Invalidate();
     }
     internal void ShowPage(int target)
     {
+        CloseShare();
+        ResetGuide();
         tab=target;page=0;selection=0;confirm=null;focus=-1;until=0;
+        styles=false; confirmStyle=-1; keyboardTarget=null;
         hits.Clear(); Invalidate();
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys key)
     {
-        if(key==Keys.Escape) {Close();return true;}
+        if(key==Keys.Escape)
+        {
+            if(card!=null) Share(null);
+            else if(confirm!=null || confirmStyle>=0) { confirm=null; confirmStyle=-1; Invalidate(); }
+            else Close();
+            return true;
+        }
+        if(key==(Keys.Control|Keys.Tab) || key==(Keys.Control|Keys.Shift|Keys.Tab))
+        {
+            ShowPage((tab+((key&Keys.Shift)!=0 ? 3 : 1))%4);
+            return true;
+        }
         if(key==Keys.Space) {if(game.Data.Hook!=null)lift();return true;}
+        if(card!=null && (key==(Keys.Control|Keys.C) || key==(Keys.Control|Keys.S)))
+        {
+            Export(key==(Keys.Control|Keys.C));return true;
+        }
+        if(card==null && tab==2 && key==Keys.S && game.Data.Last!=null)
+        {
+            Share(game.Data.Last);return true;
+        }
+        if(tab==3 && !styles && (key==Keys.Left || key==Keys.Right))
+        {
+            gearSlot=(gearSlot+(key==Keys.Left ? Tackle.Slots-1 : 1))%Tackle.Slots;
+            focus=-1;keyboardTarget=null;hits.Clear();Invalidate();return true;
+        }
+        if(card==null && (tab==1 || tab==2))
+        {
+            if(key==Keys.PageUp || key==Keys.Left) { Turn(-1); return true; }
+            if(key==Keys.PageDown || key==Keys.Right) { Turn(1); return true; }
+        }
         if(key==Keys.Tab || key==(Keys.Shift|Keys.Tab))
         {
-            if(hits.Count>0) focus=(focus+(key==Keys.Tab?1:hits.Count-1))%hits.Count;
+            if(hits.Count>0) focus=key==Keys.Tab ? (focus+1)%hits.Count :
+                (focus<=0 ? hits.Count-1 : focus-1);
+            if(focus>=0 && focus<hits.Count) keyboardTarget=hits[focus].Key;
             Invalidate();return true;
         }
         if(key==Keys.Enter && focus>=0 && focus<hits.Count) {ClickAt(focus);return true;}
@@ -90,7 +142,11 @@ internal sealed class FishDialog : Form
     protected override void OnMouseLeave(EventArgs e) {mouse=new Point(-1,-1);Invalidate();}
     protected override void OnMouseClick(MouseEventArgs e)
     {
-        if(e.Button==MouseButtons.Left) ClickAt(FindAt(Design(e.Location)));
+        if(e.Button==MouseButtons.Left)
+        {
+            keyboardTarget=null;
+            ClickAt(FindAt(Design(e.Location)));
+        }
     }
     void ClickAt(int index)
     {
@@ -100,7 +156,7 @@ internal sealed class FishDialog : Form
     }
     protected override void OnMouseWheel(MouseEventArgs e)
     {
-        if(tab==1 || tab==2) Turn(e.Delta<0 ? 1 : -1);
+        if(card==null && (tab==1 || tab==2)) Turn(e.Delta<0 ? 1 : -1);
     }
     internal void Say(string text) {feedback=text;until=FishingGame.Now+4300;}
     static GraphicsPath Curve(Rectangle r,int a)
@@ -127,6 +183,7 @@ internal sealed class FishDialog : Form
     {
         if(fn==null) return;
         var r=new Rectangle(x,y,w,h);
+        if(keyboardTarget==r) focus=hits.Count;
         if(r.Contains(mouse)||focus==hits.Count)
             using(var p=new Pen(focus==hits.Count?Gold:Sea,1.65f))
             using(var path=Curve(r,8))g.DrawPath(p,path);
@@ -152,21 +209,46 @@ internal sealed class FishDialog : Form
             g.DrawImage(plates,dst,src.X,src.Y,src.Width,src.Height,GraphicsUnit.Pixel,attr);
         }
     }
-    internal int[] VisibleSpecies()
+    void ResetGuide()
     {
-        return Fish.All.Where(f=>!f.Secret||game.Data.Count[f.Id]>0).Select(f=>f.Id).ToArray();
+        guideScene=game.Water.Scene;
+        SelectGuide(guideScene,Discovery.All);
     }
-    int Pages {get {return tab==1 ? (VisibleSpecies().Length+14)/15 : Math.Max(1,(game.Data.Bag.Count+3)/4);}}
+    void SelectGuide(WaterScene? water,Discovery filter)
+    {
+        selectedWater=water;
+        discovery=filter;
+        selection=page=0;
+        focus=-1;
+        Invalidate();
+    }
+    int[] GuidePool()
+    {
+        // A guide filter never changes the cast or reveals an unlanded secret.
+        var d=game.Data;
+        return Fish.All.Where(f=>(!selectedWater.HasValue || f.LivesIn(selectedWater.Value)) &&
+            (d.Count[f.Id]>0 || (!f.Secret && f.Scenes.Any(d.Unlocked)))).Select(f=>f.Id).ToArray();
+    }
+    int[] Filter(int[] pool)
+    {
+        if(discovery==Discovery.All) return pool;
+        return pool.Where(id=>(game.Data.Count[id]>0)==(discovery==Discovery.Found)).ToArray();
+    }
+    internal int[] VisibleSpecies() {return Filter(GuidePool());}
+    int Pages {get {return Math.Max(1,tab==1 ? (VisibleSpecies().Length+14)/15 : (game.Data.Bag.Count+3)/4);}}
     void Turn(int n)
     {
-        page=Math.Max(0,Math.Min(Pages-1,page+n));
-        selection=page*15;confirm=null;focus=-1;Invalidate();
+        int next=Math.Max(0,Math.Min(Pages-1,page+n));
+        if(next==page) return;
+        page=next;
+        selection=page*15;confirm=null;focus=-1;keyboardTarget=null;hits.Clear();Invalidate();
     }
     void Paging()
     {
-        ButtonAt(Ui.S("fish.prev"),616,87,72,page>0?(Action)(()=>Turn(-1)):null);
-        T((page+1)+" / "+Pages,688,87,76,34,14,Ink,true,1);
-        ButtonAt(Ui.S("fish.next"),764,87,72,page+1<Pages?(Action)(()=>Turn(1)):null);
+        int y=tab==1 ? 80 : 87;
+        ButtonAt(Ui.S("fish.prev"),616,y,72,page>0?(Action)(()=>Turn(-1)):null);
+        T((page+1)+" / "+Pages,688,y,76,34,14,Ink,true,1);
+        ButtonAt(Ui.S("fish.next"),764,y,72,page+1<Pages?(Action)(()=>Turn(1)):null);
     }
     internal void Redraw() {if(Visible && WindowState!=FormWindowState.Minimized) Invalidate();}
     protected override void OnPaint(PaintEventArgs e)
@@ -177,7 +259,7 @@ internal sealed class FishDialog : Form
     internal void PaintFrame(Graphics target,Size size,long time)
     {
         var state=target.Save();
-        g=target;now=time;hits.Clear();
+        g=target;now=time;hits.Clear();focus=-1;
         g.ScaleTransform(size.Width/(float)W,size.Height/(float)H);
         g.SmoothingMode=SmoothingMode.AntiAlias;g.InterpolationMode=InterpolationMode.HighQualityBicubic;
         g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
@@ -190,7 +272,7 @@ internal sealed class FishDialog : Form
             g.DrawArc(p,29,14,37,37,184,172);
             for(int i=0;i<3;i++)g.DrawBezier(p,30+i*3,35+i*6,41,27+i*6,53,44+i*6,65-i*3,34+i*6);
         }
-        T(Ui.S("fish.brand"),77,0,140,66,21,Ink,true);
+        T(Ui.S("app.name"),77,0,154,66,Ui.Chinese ? 21 : 14,Ink,true);
         string[] names=Ui.Group("fish.tabs");
         for(int j=0;j<4;j++)
         {
@@ -210,15 +292,17 @@ internal sealed class FishDialog : Form
             Box(688,16,148,36,C(0xfcf0d5),18);
             T(Ui.F("fish.coins",d.Coins),688,16,148,36,16,Gold,true,1);
         }
-        if(tab==0) Home();
-        if(tab==1) Atlas();
-        if(tab==2) Basket();
-        if(tab==3) Store();
+        if(card!=null) SharePanel();
+        else if(tab==0) Home();
+        else if(tab==1) Atlas();
+        else if(tab==2) Basket();
+        else if(tab==3) Store();
         if(game.Error!=null || until>now)
         {
             Box(120,555,624,47,Ink,12);
             T(game.Error??feedback,124,555,616,47,15,White,true,1);
         }
+        if(focus<0) keyboardTarget=null;
         target.Restore(state);g=null;
     }
     void Home()
@@ -237,7 +321,7 @@ internal sealed class FishDialog : Form
         string stamp=((int)elapsed.TotalHours).ToString("00")+elapsed.ToString(@"\:mm\:ss");
         T(biting?Ui.S("fish.bite"):Ui.F("fish.wait",stamp),51,139,490,49,30,White,true);
         T(Ui.S(biting?"fish.limit":"fish.background"),53,190,520,27,15,White);
-        T(Ui.F("fish.stats",d.Count.Sum(),d.Count.Count(n=>n>0),d.Escaped),53,225,520,25,14,White);
+        T(Ui.F("fish.stats",d.Total,d.Count.Count(n=>n>0),d.Escaped),53,225,520,25,14,White);
         if(d.Wishes>0)
         {
             Box(560,218,244,35,C(0x183a49),14);
@@ -257,10 +341,11 @@ internal sealed class FishDialog : Form
             int id=j,x=48+j%3*154,y=350+j/3*83;
             bool selected=d.Bait==id,stock=id==0||d.Stock[id]>0;
             Box(x,y,145,72,selected?Sea:Paper);
-            T(Fish.Baits[id],x+10,y+6,119,30,16,selected?White:Ink,true);
+            TackleArt.Icon(g,tackle,id,new Rectangle(x+6,y+7,32,32));
+            T(Fish.Baits[id],x+42,y+8,102,29,Ui.Chinese?16:13,selected?White:Ink,true);
             string label=id==0 ? Ui.S("fish.free") : stock ? Ui.F("fish.left",d.Stock[id]) :
                 Ui.S(selected ? "fish.lastBait" : "fish.refill");
-            T(label,x+10,y+35,125,25,13,selected?White:Muted);
+            T(label,x+10,y+39,125,25,13,selected?White:Muted);
             if(selected)
             {
                 T("✓",x+117,y+34,22,25,15,White,true,1);
@@ -288,36 +373,70 @@ internal sealed class FishDialog : Form
         if(d.Last!=null && !biting && d.Message!="log.recast")Art(d.Last.Id,611,443,150,true);
         else
         {
-            using(var p=new Pen(Sea,2)) {g.DrawEllipse(p,630,484,114,14);g.DrawLine(p,687,450,687,490);}
-            using(var b=new SolidBrush(C(0xe3743d)))g.FillEllipse(b,681,472,12,18);
+            using(var p=new Pen(Sea,2)) g.DrawEllipse(p,630,484,114,14);
+            TackleArt.Icon(g,tackle,12+d.FloatIndex,new Rectangle(656,436,62,62));
         }
         T(d.Status,548,503,281,40,13,Sea,true,1,true);
-        ButtonAt(Ui.F("fish.toBasket",d.Bag.Count),560,545,255,()=>ShowPage(2));
+        bool canShare=d.Last!=null && !biting;
+        ButtonAt(Ui.F("fish.toBasket",d.Bag.Count),560,545,canShare?164:255,()=>ShowPage(2));
+        if(canShare) ButtonAt(Ui.S("share.action"),732,545,83,delegate {ShowPage(2);Share(d.Last);},true);
     }
     void Atlas()
     {
-        int[] ids=VisibleSpecies();
+        if(guideScene!=game.Water.Scene) ResetGuide();
         var d=game.Data;
-        T(Ui.Group("fish.tabs")[1],28,81,138,44,21,Ink,true);
-        T(Ui.F("guide.count",ids.Count(i=>d.Count[i]>0),ids.Length),153,84,449,41,14,Muted);
+        var pool=GuidePool();
+        int found=pool.Count(id=>d.Count[id]>0);
+        int[] ids=Filter(pool);
+        if(selection>=ids.Length) selection=page=0;
+        // Keep the current location first and mark it even while browsing another.
+        int xTab=28;
+        foreach(var map in route.Where(d.Unlocked).OrderBy(w=>w==guideScene ? 0 : 1))
+        {
+            var water=map;
+            string title=Ui.Group("water.names")[(int)water];
+            bool current=water==guideScene;
+            int width=current ? 134 : 94;
+            ButtonAt(current ? Ui.F("guide.current",title) : title,xTab,80,width,
+                ()=>SelectGuide(water,discovery),selectedWater==water);
+            xTab+=width+6;
+        }
+        ButtonAt(Ui.S("guide.all"),xTab,80,132,()=>SelectGuide(null,discovery),!selectedWater.HasValue);
         Paging();
+        T(Ui.F("guide.progress",found,pool.Length),28,118,363,31,14,Ink,true);
+        Box(30,150,294,5,Edge,2);
+        if(found>0) Box(30,150,Math.Max(5,294*found/pool.Length),5,Sea,2);
+        for(int i=0;i<3;i++)
+        {
+            var filter=(Discovery)i;
+            int count=i==0 ? pool.Length : i==1 ? found : pool.Length-found;
+            ButtonAt(Ui.Group("guide.filters")[i]+"  "+count,395+i*149,124,143,
+                ()=>SelectGuide(selectedWater,filter),filter==discovery);
+        }
+        if(ids.Length==0)
+        {
+            Box(28,174,808,418,White,14);
+            T(Ui.S(discovery==Discovery.Found ? "guide.none" : "guide.complete"),60,291,744,52,20,Ink,true,1);
+            ButtonAt(Ui.S("guide.reset"),342,374,180,()=>SelectGuide(selectedWater,Discovery.All),true);
+            return;
+        }
         for(int j=0;j<15 && page*15+j<ids.Length;j++)
         {
-            int slot=page*15+j,id=ids[slot],x=28+j%5*164,y=137+j/5*119;
+            int slot=page*15+j,id=ids[slot],x=28+j%5*164,y=171+j/5*110;
             bool known=d.Count[id]>0;
-            Box(x,y,152,109,slot==selection?Soft:White);
-            Art(id,x+9,y+5,134,known);
-            T(known?Fish.All[id].Name:Ui.S("guide.unknown"),x,y+67,152,40,Ui.Chinese?14:13,known?(id>=Fish.Common?Gold:Ink):Muted,true,1,true);
-            if(slot==selection) using(var path=Curve(new Rectangle(x,y,152,109),10))
+            Box(x,y,152,102,slot==selection?Soft:White);
+            Art(id,x+12,y+3,128,known);
+            T(known?Fish.All[id].Name:Ui.S("guide.unknown"),x,y+62,152,39,Ui.Chinese?14:13,known?(Fish.All[id].Secret?Gold:Ink):Muted,true,1,true);
+            if(slot==selection) using(var path=Curve(new Rectangle(x,y,152,102),10))
                 using(var p=new Pen(Sea,2))g.DrawPath(p,path);
-            Hit(x,y,152,109,()=>selection=slot);
+            Hit(x,y,152,102,()=>selection=slot);
         }
         int choice=ids[selection];var f=Fish.All[choice];
         Box(28,502,808,90,Ink,12);
-        T(d.Count[choice]==0?Ui.F("guide.clue",(selection+1).ToString("00")):
-            (f.Secret?Ui.S(f.Id==Fish.Mythic?"guide.myth":"guide.secret")+"   ·   ":"")+Ui.F("guide.best",f.Name,d.Count[choice],Fish.Mass(d.Best[choice])),
+        T(d.Count[choice]==0?Ui.F("guide.clue",(Array.IndexOf(pool,choice)+1).ToString("00")):
+            (f.Secret?Ui.S(f.IsMythic?"guide.myth":"guide.secret")+"   ·   ":"")+Ui.F("guide.best",f.Name,d.Count[choice],Fish.Mass(d.Best[choice])),
             48,511,760,32,16,White,true);
-        T(f.Id==Fish.Mythic ? f.Hint : Ui.F("guide.hint",f.Hint),48,543,764,43,14,C(0xb9ddd3),false,0,true);
+        T(f.IsMythic ? f.Hint : Ui.F("guide.hint",f.Hint),48,543,764,43,14,C(0xb9ddd3),false,0,true);
     }
     void Basket()
     {
@@ -329,7 +448,7 @@ internal sealed class FishDialog : Form
         if(bag.Count==0)
         {
             Box(28,138,808,450,White,16);
-            Art(0,335,227,194,false);
+            Art(game.Water.Preview(0).Id,335,227,194,false);
             T(Ui.S("basket.empty"),90,338,684,37,20,Ink,true,1);
             T(Ui.S("basket.help"),90,380,684,36,15,Muted,false,1);
             ButtonAt(Ui.S("basket.back"),358,436,148,()=>ShowPage(0),true);
@@ -343,7 +462,10 @@ internal sealed class FishDialog : Form
             T(c.Species.Name+"   ·   "+Fish.Mass(c.Grams),219,y+11,378,30,17,Ink,true);
             T(c.DisplayPlace,219,y+39,449,38,13,Muted,false,0,true);
             T(Ui.F("basket.time",DateTimeOffset.FromUnixTimeMilliseconds(c.At).ToLocalTime().ToString("yyyy.MM.dd   HH:mm")),219,y+77,411,22,12,Muted);
-            ButtonAt(confirm==c?Ui.S("basket.confirm"):Ui.F("basket.sell",c.Value),674,y+35,140,delegate{
+            if(c.BonusPercent>0) T("+"+c.BonusPercent+"%",552,y+12,106,26,14,Gold,true,2);
+            bool latest=page==0 && j==0 && game.Data.Last!=null && game.Data.Last.At==c.At;
+            ButtonAt(Ui.S(latest?"share.latest":"share.action"),674,y+13,140,delegate {Share(c);},latest);
+            ButtonAt(confirm==c?Ui.S("basket.confirm"):Ui.F("basket.sell",c.Value),674,y+57,140,delegate{
                 if(confirm!=c) {confirm=c;return;}
                 if(game.Sell(c)) Say(Ui.F("basket.sold",c.Species.Name,c.Value));
                 confirm=null;
@@ -361,27 +483,68 @@ internal sealed class FishDialog : Form
         for(int j=1;j<Fish.Baits.Length;j++)
         {
             int id=j,y=195+(j-1)*74,price=Fish.Costs[id];
-            T(Fish.Baits[j]+"    × "+d.Stock[j],48,y,220,28,16,Sea,true);
-            T(Fish.Lures[j],48,y+30,220,24,13,Muted);
+            TackleArt.Icon(g,tackle,id,new Rectangle(42,y+1,53,53));
+            T(Fish.Baits[j]+"   × "+d.Stock[j],103,y,182,28,Ui.Chinese?16:15,Sea,true);
+            T(Fish.Lures[j],103,y+27,182,29,13,Muted);
             ButtonAt(Ui.F("shop.price",price),289,y+10,124,d.Coins<price?null:(Action)delegate{
+                confirmStyle=-1;
                 if(game.Buy(id,false,FishingGame.Now)) Say(Ui.F("shop.bought",Fish.Baits[id]));
             });
         }
         T(Ui.S("shop.select"),48,554,364,22,13,Muted);
-        T(Ui.S("shop.gear"),472,151,216,30,17,Ink,true);
-        T(Ui.S("shop.permanent"),677,151,139,30,14,Muted,false,2);
-        for(int j=0;j<Fish.Tools.Length;j++)
+        ButtonAt(Ui.S("shop.gear"),470,148,169,delegate {styles=false;confirmStyle=-1;},!styles);
+        ButtonAt(Ui.S("shop.colors"),647,148,170,delegate {styles=true;confirmStyle=-1;},styles);
+        if(styles) { FloatStyles(); return; }
+        var labels=Ui.Group("shop.slots");
+        for(int i=0;i<Tackle.Slots;i++)
         {
-            int id=j,y=193+j*122,price=Fish.Prices[j];
-            bool owned=(d.Tools&(1<<j))!=0;
-            Box(470,y,347,109,Paper);
-            T(Fish.Tools[id],485,y+12,178,34,17,Ink,true);
-            T(Fish.Effects[id],485,y+51,313,48,14,Muted,false,0,true);
-            ButtonAt(owned?Ui.S("shop.equipped"):Ui.F("fish.coins",price),683,y+12,119,
-                owned||d.Coins<price?null:(Action)delegate{
-                    if(game.Buy(id,true,FishingGame.Now)) Say(Ui.F("shop.equip",Fish.Tools[id]));
-                },!owned&&d.Coins>=price);
+            int slot=i,x=470+70*i;
+            ButtonAt(labels[i],x,193,66,delegate {gearSlot=slot;},gearSlot==slot);
+            if((d.EquippedTools&Tackle.Mask(i))!=0)
+                g.FillEllipse(gearSlot==i ? Brushes.PaleTurquoise : Brushes.Teal,x+56,197,5,5);
+        }
+        for(int j=0;j<Tackle.Models;j++)
+        {
+            int id=gearSlot+j*Tackle.Slots,y=238+j*104,price=Fish.Prices[id];
+            bool owned=(d.Tools&(1<<id))!=0, equipped=(d.EquippedTools&(1<<id))!=0;
+            Box(470,y,347,96,Paper);
+            if(equipped) Box(470,y+14,4,68,Sea,2);
+            TackleArt.Icon(g,tackle,TackleArt.GearIcon(id),new Rectangle(480,y+15,64,64));
+            T(Fish.Tools[id],550,y+10,153,34,16,Ink,true);
+            T(Fish.Effects[id],550,y+43,255,48,14,Muted,false,0,true);
+            var label=owned ? Ui.S(equipped?"shop.remove":"shop.wear") : Ui.F("fish.coins",price);
+            ButtonAt(label,699,y+10,106,!owned && d.Coins<price ? null : (Action)delegate {
+                bool ok=owned ? game.ToggleGear(id,FishingGame.Now) : game.Buy(id,true,FishingGame.Now);
+                if(ok) Say(Ui.F(equipped?"shop.removed":"shop.equip",Fish.Tools[id]));
+            },!equipped && (owned||d.Coins>=price));
         }
         T(Ui.S("shop.stack"),472,554,344,22,13,Muted);
+    }
+    void FloatStyles()
+    {
+        var d=game.Data;
+        for(int i=0;i<FloatStyle.All.Length;i++)
+        {
+            int id=i,y=194+i*89;
+            var style=FloatStyle.All[id];
+            bool owned=d.OwnsFloat(id), active=d.FloatIndex==id;
+            Box(470,y,347,79,active?Soft:Paper);
+            Box(480,y+9,62,61,Ink,9);
+            using(var ripple=new Pen(C(0x619493),1.3f))
+            {
+                g.DrawEllipse(ripple,489,y+55,44,8);
+                g.DrawEllipse(ripple,497,y+56,28,5);
+            }
+            TackleArt.Icon(g,tackle,12+id,new Rectangle(481,y+8,60,60));
+            T(Ui.Group("shop.palette")[id],553,y+19,127,41,16,Ink,true);
+            string label=active ? Ui.S(id==0 ? "shop.active" : "shop.remove") : owned ? Ui.S("shop.use") :
+                Ui.F(confirmStyle==id ? "shop.confirm" : "fish.coins",style.Cost);
+            ButtonAt(label,680,y+22,128,(active && id==0) || (!owned && d.Coins<style.Cost) ? null : (Action)delegate {
+                if(!owned && confirmStyle!=id) {confirmStyle=id;return;}
+                game.SelectFloat(active?0:id,confirmStyle==id);
+                confirmStyle=-1;
+            },confirmStyle==id || owned && !active);
+        }
+        T(Ui.S("shop.colorHint"),470,548,347,36,13,Muted,false,0,true);
     }
 }

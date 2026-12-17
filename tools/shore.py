@@ -7,6 +7,9 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 sea = '--sea' in sys.argv
+rig = int(sys.argv[sys.argv.index('--rig')+1]) if '--rig' in sys.argv else None
+assert rig is None or rig in range(4)
+carbon=quiet=rig==1
 random.seed(9481)
 rng = np.random.default_rng(441)
 U, R, choice = random.uniform, random.randint, random.choice
@@ -155,7 +158,7 @@ merge()
 bank=art
 art=Image.new("RGBA",size)
 layer()
-oval((18,24,26,203),1900,1045,106,32)
+oval((18,24,26,203),1829 if rig else 1900,1045,93 if rig else 106,26 if rig else 32)
 oval((18,24,26,171),1682,1066,67,12)
 line((19,23,22,157),10,(1444,1032),(1842,1093))
 merge(9)
@@ -167,6 +170,14 @@ def band(points,c,width):
     line(rgb(c,.4),width+3,*points)
     line(c,width,*points)
     line(rgb(c,1.45,5),width*.17,*[(x,y-width*.32) for x,y in points])
+# Pack independent layers at native scale. Each sheet holds a matching set,
+# but every part is selected independently by the wallpaper.
+sheet=Image.new("RGBA",(1140,480))
+def pack(source,x,y,w,h,u,v):
+    assert source.getchannel('A').getbbox() is not None
+    crop=source.crop((x*S,(y-540)*S,(x+w)*S,(y-540+h)*S))
+    sheet.alpha_composite(crop.resize((w,h),Image.Resampling.LANCZOS),(u,v))
+
 # Bent leather shoulder strap.
 band(bez((1541,883),(1620,668),(1748,883),48),leather,13)
 band(bez((1555,869),(1616,708),(1739,865),48),(66,38,26),5)
@@ -203,7 +214,75 @@ oval((239,183,105),1646,911,2,2)
 band(bez((1744,882),(1822,988),(1720,1014)),leather,13)
 band(bez((1720,1014),(1650,1039),(1587,1006)),leather,13)
 # Crop the outer side of the basket beyond the right border.
-art.alpha_composite(canvas,(280*S,53*S))
+if rig is None or rig==0:
+    art.alpha_composite(canvas,(280*S,53*S))
+elif rig==1:
+    layer()
+    # Round willow creel, woven in chevrons, with a fitted wood lid.
+    band(bez((1735,905),(1818,680),(1914,905),52),leather,11)
+    for j in range(33):
+        v=j/32
+        w=83+25*m.sin(v*3.1)
+        for i in range(27):
+            a,b=[m.cos(k/27*m.pi) for k in [i,i+1]]
+            def reed(u):
+                return (1827+w*u,872+v*169+(1-u*u)**.5*21)
+            c=rgb((196,135,65),(.89+.23*((i+j//2)%2))*(1-.29*a*a-.2*a))
+            l,r=reed(a),reed(b)
+            line(rgb(c,.41),7,l,r)
+            line(c,5,l,r)
+            line(rgb(c,1.37),1,(l[0],l[1]-2),(r[0],r[1]-2))
+    for y in (868,873,878):
+        oval((86,47,25),1827,y,94,24)
+        oval((222,155,79),1827,y-3,93,22)
+    for i in range(11):oval(rgb((194,134,66),1.13 if i%2 else .78),1827,869,89-i*6,20-i*1.4)
+    oval((41,29,22),1827,869,28,7)
+    for k in [-1,1]:
+        band(bez((1827+k*58,895),(1827+k*89,970),(1827+k*57,1050)),leather,10)
+    band([(1828,891),(1829,946)],(117,52,28),20)
+    for r,c in [(12,dark),(10,honey),(6,(189,98,44)),(3,honey)]:oval(c,1828,933,r,r)
+    merge()
+else:
+    layer()
+    # Deep circular hoop net or a fine square mesh, on a folding frame.
+    deep=rig==2
+    trim=(48,200,180) if deep else (238,128,55)
+    cord=(26,68,73) if deep else (54,60,79)
+    cx=1822
+    top=834 if deep else 880
+    def net(u,v):
+        w=(90-22*v+7*m.sin(v*3*m.pi)) if deep else 85-6*v
+        return (cx+w*u+10*v, top+v*(1040-top)+(24*m.sqrt(max(0,1-u*u)) if deep else 17-9*u))
+    def edge(v):
+        return [net(i/30,v) for i in range(-30,31)]
+    band(bez((1741,top),(1716,top-63),(1790,top-44)),cord,6)
+    band([(1790,top-44),(1849,top-44),(1903,top)],cord,8)
+    band([(1784,top-44),(1849,top-44)],trim,10)
+    poly((*cord,201),*edge(0),*reversed(edge(1)))
+    for side in (-1,1):
+        for j in range(-36,37):
+            pts1=[]
+            for k in range(61):
+                u=j*(.14 if deep else .085)+side*k*.018
+                if abs(u)<=1:pts1.append(net(u,k/60))
+            if len(pts1)>1:line(rgb(cord,1.6,21),1.15,*pts1)
+        band([net(side,k/30) for k in range(31)],cord,6)
+    if deep:
+        oval((15,36,42),cx,top,91,24)
+        for r in (90,85,80):oval(rgb(trim,1 if r==90 else .4 if r==85 else .13),cx,top,r,r*.27)
+    else:
+        rim=[net(-1,0),(1743,top-12),(1890,top-29),net(1,0)]
+        poly((24,32,42),*rim)
+        band(rim,trim,7)
+        for u in (-.73,.73):band([net(u,0),net(u,1)],cord,12)
+        band([net(-.26,.24),net(.26,.24)],trim,16)
+    for v in ([0,.31,.66,1] if deep else [0,.47,1]):
+        band(edge(v),cord,10)
+        band(edge(v),trim,4)
+    for u in (-.92,.92):oval(honey,*net(u,.03),5,6)
+    merge()
+if rig is not None:
+    pack(art,1700,720,220,360,720,0)
 layer()
 # Coordinates in metres relative to the surface, with a seated eye at 1.10 m.
 # This projection shares the lake horizon used by Lake.frag.
@@ -234,16 +313,82 @@ wx,wh,wz=blank(rest)
 _,baseY=view(wx,.16*(3.08-wz),wz)
 assert baseY>coast(x)+12 and baseY<1070
 footX=x+17
-oval((34,29,23,157),footX+4,baseY,14,3.7)
-line((37,35,29),6.7,(footX,baseY),(x,z+14))
-line((134,125,95),3.6,(footX-1,baseY),(x-1,z+15))
-line((196,180,138),.9,(footX-2,baseY-5),(x-2,z+17))
-band([(x,z+14),(x+12,z-10)],(74,65,45),5)
-band([(x+2,z+48),(x+3,z+59)],(47,52,46),6)
+if rig not in (2,3):oval((34,29,23,157),footX+4,baseY,14,3.7)
+if rig==1:
+    # Bamboo with raised nodes and a wrapped ferrule.
+    band([(footX,baseY),(x,z+12)],(125,144,63),10)
+    for t in [.06,.14,.35,.6,.81,.95]:
+        a=x+17*t
+        b=z+13+(baseY-z-13)*t
+        band([(a-6,b),(a+6,b-1)],(207,175,86),2.8)
+    band([(x,z+14),(x+17,z-12)],(122,89,42),7)
+elif rig==2:
+    for dx,dy in [(8,-54),(-70,-8),(52,4)]:
+        xx,yy=footX+dx,baseY+dy
+        oval((27,35,37,145),xx,yy,16,4)
+        band([(x+4,z+71),(xx,yy)],(64,89,106),7)
+        band([(x+4,z+71),(x+4+.57*(xx-x-4),z+71+.57*(yy-z-71))],(28,44,54),10)
+        band([(xx,yy),(xx-dx*.07,yy-10)],(32,37,40),9)
+    band([(x,z+12),(x+4,z+79)],(151,178,190),8)
+    for y0 in (17,65,74):band([(x-6,z+y0),(x+13,z+y0)],(218,117,48),6)
+    band([(x,z+12),(x+17,z-12)],(48,57,65),9)
+elif rig==3:
+    for dx in (-30,30):
+        band([(footX+dx,baseY),(x+dx*.85,z+63),(x,z+13)],(43,56,83),7)
+        band([(x+dx*.85,z+63),(x+dx*.73,z+50)],(140,255,211),6)
+        oval((34,29,23,157),footX+dx,baseY,12,3)
+    band([(x-25,z+64),(x+26,z+64)],(44,64,81),6)
+    band([(x,z+13),(x+17,z-12)],(110,234,215),7)
+else:
+    line((37,35,29),6.7,(footX,baseY),(x,z+14))
+    line((134,125,95),3.6,(footX-1,baseY),(x-1,z+15))
+    line((196,180,138),.9,(footX-2,baseY-5),(x-2,z+17))
+    band([(x,z+14),(x+12,z-10)],(74,65,45),5)
+    band([(x+2,z+48),(x+3,z+59)],(47,52,46),6)
+if rig is not None:
+    band([(x,z+14),(x-12,z-9)],(82,65,41) if rig<2 else (52,79,93),6)
+    pack(canvas,1350,745,200,300,940,0)
+    layer()
 for i in range(100):
     a,b=i/100,(i+1)/100
-    tube(a,b,radius(a),radius(b),(42,61,65))
-for a,b in [(.846,.869),(.907,.998)]:
+    tube(a,b,radius(a),radius(b),(28,50,69) if carbon else (155,100,46) if rig==2 else (146,39,32) if rig==3 else (42,61,65))
+if carbon:
+    # Woven graphite, split EVA grips, anodized reel seat and winding checks.
+    for i in range(160):
+        t=.694+i*.0019
+        r=radius(t)
+        line((72,100,114),.72,local(t,-r*.75),local(t+.002,r*.25))
+    for a,b in [(.819,.856),(.907,.948),(.969,1.)]:
+        tube(a,b,11,13,(29,41,51))
+        for i in range(1,19):
+            t=a+(b-a)*i/20
+            tube(t,t+.00032,11.3,11.3,(60,75,82))
+        for t in (a,b-.002):
+            tube(t,t+.002,12.5,12.5,(16,188,174))
+            tube(t,t+.0004,13,13,(204,239,222))
+    for t in [.4,.61,.784,.79,.796,.86,.879,.947,.959]:
+        r=radius(t)+.95
+        tube(t,t+.002,r,r,(30,208,191))
+if rig==2:
+    tube(.816,.985,9,14,(211,161,93))
+    for i in range(92):
+        t=.816+i*.0018
+        r=9+5*(t-.816)/.169
+        tube(t,t+.00035,r,r,(144,81,40))
+    for t in (.41,.56,.67,.789,.815,.836,.873,.899,.951,.969):
+        r=radius(t)+1 if t<.81 else 14
+        tube(t,t+.005,r,r,(54,83,70))
+        tube(t,t+.001,r+1,r+1,(250,204,109))
+elif rig==3:
+    for a,b in [(.802,.838),(.855,.907),(.929,.974)]:
+        tube(a,b,13,10,(46,39,46))
+        for i in range(18):
+            t=a+(b-a)*i/18
+            line((198,59,39),3,local(t,-10),local(t+.003,10))
+        for t in (a,b):tube(t,t+.002,13,13,(248,164,65))
+    for t in (.56,.62,.69,.727,.765,.779,.787,.912,.918):
+        tube(t,t+.005,7,7,(246,101,54))
+for a,b in ([] if rig else [(.846,.869),(.907,.998)]):
     tube(a,b,9,13,(174,126,74))
     for _ in range(165):
         t=U(a,b)
@@ -253,10 +398,10 @@ rings=[0,.094,.204,.331,.47,.609,.756,.827]
 for t in rings+[.872,.899,.907,.957]:
     r=radius(t)+.46 if t<.84 else 10.6
     width=.007 if t<.85 else .004
-    tube(t,t+width,r,r,(112,46,27) if t<.85 else (39,46,46))
+    tube(t,t+width,r,r,(15,148,143) if carbon else (112,46,27) if t<.85 else (39,46,46))
     tube(t,t+width*.22,r+.23,r+.23,(211,163,89))
     tube(t+width*.81,t+width,r+.2,r+.2,(182,127,61))
-band([(x,z+14),(x-12,z-9)],(82,65,41),5)
+if rig is None:band([(x,z+14),(x-12,z-9)],(82,65,41),5)
 guides=[]
 for t in rings:
     r=1.3+4.6*t**2
@@ -277,20 +422,70 @@ print("Tip, rest, reel and float:",guides[0],(rod(rest)[0],baseY),rod(seat),view
 line((205,221,213,105),.84,*guides,rp(-45,38))
 def part(c,*p):
     poly(c,*[rp(u,v) for u,v in p])
-part(dark,(-15,2),(7,3),(15,27),(32,45),(22,57),(-15,52),(-21,28),(3,26))
-part((71,94,95),(-9,4),(1,4),(12,31),(25,44),(10,43),(5,23))
-for a,b,r,c in [(-22,7,18,(34,54,60)),(-43,-22,15,(181,142,70)),(-39,-25,13,(99,121,112)),(-47,-42,18,honey),(-26,-21,17,honey)]:
-    for lo,hi,f in [(-1,1,.48),(-.87,.57,.94),(-.61,-.39,1.58)]:
-        part(rgb(c,f),(a,39+lo*r),(b,39+lo*r),(b,39+hi*r),(a,39+hi*r))
-for i in range(7):
-    line((174,180,147),.85,rp(-39+2*i,29),rp(-39+2*i,45))
-line((210,195,153),2.1,*bez(rp(-12,23),rp(-75,-2),rp(-42,56)))
-oval((26,37,37),*rp(9,41),14,14)
-oval((155,108,47),*rp(9,41),10,10)
-oval((41,48,49),*rp(9,41),7,7)
-band([rp(9,41),rp(21,58),rp(33,61)],(163,151,121),4)
-oval((25,33,34),*rp(34,61),10,6)
-line((118,119,95),1.5,rp(28,62),rp(36,56))
+if rig is not None:
+    pack(canvas,1200,600,720,480,0,0)
+    layer()
+if rig in (2,3):
+    # Broad exposed fly spool versus a compact double-paddle drum.
+    band([rp(-23,6),rp(15,6),rp(4,32)],(49,57,61),7)
+    if rig==2:
+        for r,c in [(36,dark),(34,honey),(31,(72,48,34)),(28,(165,90,48)),(25,(42,55,55)),(10,honey)]:
+            oval(c,*rp(-10,41),r,r)
+        for k in range(8):
+            a=k*m.pi/4
+            band([rp(-10,41),rp(-10+27*m.cos(a),41+27*m.sin(a))],(215,167,80),3)
+        oval((240,215,152),*rp(-10,41),6,6)
+        oval(dark,*rp(-19,63),7,7)
+        oval(honey,*rp(-20,62),4,4)
+    else:
+        for k in range(40):
+            oval((39,43,70) if k%4 else (136,145,201),*rp(-36+k,36),15,25)
+        for r,c in [(28,(28,36,55)),(25,(164,178,219)),(21,(57,57,99)),(16,(94,94,153)),(11,(44,49,84))]:
+            oval(c,*rp(3,36),r,r)
+        band([rp(-22,56),rp(3,36),rp(28,16)],(197,206,235),5)
+        for u,v in [(-22,56),(28,16)]:
+            band([rp(u-5,v-5),rp(u+5,v+5)],(33,38,64),11)
+        oval(honey,*rp(3,36),6,6)
+elif quiet:
+    # Enclosed low-profile gearbox and vented spool with a folding crank.
+    part((23,31,45),(-21,4),(10,5),(21,20),(28,40),(8,53),(-18,41),(-8,18))
+    part((141,177,180),(-17,7),(0,6),(12,24),(4,26))
+    for a,b,r,c in [(-25,7,20,(52,75,86)),(-46,-20,17,(169,208,205)),
+                    (-45,-25,12,(34,157,150)),(-49,-44,19,(192,225,223)),(-27,-21,19,(68,98,115))]:
+        for lo,hi,f in [(-1,1,.38),(-.90,.64,.72),(-.80,.28,1.),(-.56,-.43,1.65)]:
+            part(rgb(c,f),(a,38+lo*r),(b,38+lo*r),(b,38+hi*r),(a,38+hi*r))
+    for i in range(8):
+        line((150,235,218),.88,rp(-43+2*i,28),rp(-43+2*i,45))
+    band(bez(rp(-12,21),rp(-76,-5),rp(-45,55)),(169,197,201),1.5)
+    for r,c in [(23,(19,36,44)),(21,(150,191,198)),(18,(43,66,83)),(12,(20,36,57)),(9,(20,193,178)),(6,(181,216,211))]:
+        oval(c,*rp(6,42),r,r)
+    for k in range(10):
+        a=k*m.pi/5
+        oval((15,30,41),*rp(6+14*m.cos(a),42+14*m.sin(a)),2.4,2.4)
+    band([rp(6,42),rp(24,48),rp(37,35)],(185,210,217),4)
+    for u,v in [(37,35),(6,42)]:
+        oval((24,44,54),*rp(u,v),5,5)
+        oval((197,239,234),*rp(u-1,v-1),2,2)
+    band([rp(32,30),rp(45,43)],(27,41,55),10)
+else:
+    part(dark,(-15,2),(7,3),(15,27),(32,45),(22,57),(-15,52),(-21,28),(3,26))
+    part((71,94,95),(-9,4),(1,4),(12,31),(25,44),(10,43),(5,23))
+    for a,b,r,c in [(-22,7,18,(34,54,60)),(-43,-22,15,(181,142,70)),(-39,-25,13,(99,121,112)),(-47,-42,18,honey),(-26,-21,17,honey)]:
+        for lo,hi,f in [(-1,1,.48),(-.87,.57,.94),(-.61,-.39,1.58)]:
+            part(rgb(c,f),(a,39+lo*r),(b,39+lo*r),(b,39+hi*r),(a,39+hi*r))
+    for i in range(7):
+        line((174,180,147),.85,rp(-39+2*i,29),rp(-39+2*i,45))
+    line((210,195,153),2.1,*bez(rp(-12,23),rp(-75,-2),rp(-42,56)))
+    oval((26,37,37),*rp(9,41),14,14)
+    oval((155,108,47),*rp(9,41),10,10)
+    oval((41,48,49),*rp(9,41),7,7)
+    band([rp(9,41),rp(21,58),rp(33,61)],(163,151,121),4)
+    oval((25,33,34),*rp(34,61),10,6)
+    line((118,119,95),1.5,rp(28,62),rp(36,56))
+if rig is not None:
+    pack(canvas,1550,860,200,180,940,300)
+    sheet.save(Path(__file__).resolve().parents[1] / "assets" / f"rig-{rig}.png")
+    sys.exit(0)
 merge()
 left,top,right,bottom=art.getchannel('A').getbbox()
 assert left>.60*W*S and top>(horizon-540)*S

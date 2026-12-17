@@ -8,7 +8,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 $target=Get-Process -Id $ProcessId
-if ($target.ProcessName -ne 'LakeView') {throw 'Expected LakeView.exe'}
+if ($target.ProcessName -notin 'LakeView','SeasonsOnTheLine','FourSeasonsFishing') {throw 'Expected FourSeasonsFishing.exe'}
 if (!('LakeViewGuiResources' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
@@ -62,7 +62,7 @@ $watch=[Diagnostics.Stopwatch]::StartNew()
 try {
     while ($true) {
         $target.Refresh()
-        if ($target.HasExited) {throw "LakeView exited. Samples: $log"}
+        if ($target.HasExited) {throw "Four Seasons Fishing exited. Samples: $log"}
         $elapsed=$watch.Elapsed.TotalSeconds
         $cpu=$target.TotalProcessorTime.TotalSeconds
         $percent=$null

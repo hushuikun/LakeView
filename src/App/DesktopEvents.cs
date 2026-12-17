@@ -9,7 +9,30 @@ internal sealed class DesktopEvents : NativeWindow, IDisposable
     internal const int Session=0x02B1, Power=0x0218, Display=0x007E, Dpi=0x02E0;
     internal const int Lock=7, Unlock=8, Suspend=4, Resume=7, AutomaticResume=18;
     internal readonly int Taskbar=RegisterWindowMessage("TaskbarCreated");
+    const string Caption="LakeView.DesktopEvents";
+    internal static readonly int ActivateMessage=RegisterWindowMessage("LakeView.Activate.1");
+    static readonly string[] Commands={"","--customize","--settings","--fish"};
+    internal string PendingCommand;
     bool registered, locked, suspended;
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string type,string name);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h,int msg,IntPtr wp,IntPtr lp,uint flags,uint timeout,out IntPtr result);
+    internal static bool Forward(string command)
+    {
+        int code=Array.IndexOf(Commands,command ?? "");
+        if(code<0 || ActivateMessage==0) return false;
+        // The first copy may still be loading when the second starts.
+        for(int i=0;i<20;i++)
+        {
+            IntPtr target=FindWindow(null,Caption);
+            if(target!=IntPtr.Zero)
+            {
+                IntPtr reply;
+                return SendMessageTimeout(target,ActivateMessage,(IntPtr)code,IntPtr.Zero,2,2000,out reply)!=IntPtr.Zero && reply==(IntPtr)1;
+            }
+            System.Threading.Thread.Sleep(50);
+        }
+        return false;
+    }
     internal bool Sleeping { get { return locked || suspended; } }
     internal bool Rebuild, Refresh, RestoreTray;
 
@@ -31,7 +54,7 @@ internal sealed class DesktopEvents : NativeWindow, IDisposable
 
     internal DesktopEvents(bool verify)
     {
-        CreateHandle(new CreateParams { Caption="LakeView.DesktopEvents", ExStyle=0x80 });
+        CreateHandle(new CreateParams { Caption=verify ? Caption+".Verify" : Caption, ExStyle=0x80 });
         RegisterSession();
         // Starting during a lock misses the previous WM_WTSSESSION_CHANGE.
         if(!verify && registered) locked=LockFlag()==0;
@@ -45,6 +68,13 @@ internal sealed class DesktopEvents : NativeWindow, IDisposable
     protected override void WndProc(ref Message m)
     {
         int code=unchecked((int)m.WParam.ToInt64());
+        if(m.Msg==ActivateMessage && ActivateMessage!=0 && code>=0 && code<Commands.Length)
+        {
+            PendingCommand=Commands[code];
+            Refresh=true;
+            m.Result=(IntPtr)1;
+            return;
+        }
         if(m.Msg==Taskbar && Taskbar!=0) RestoreTray=Rebuild=Refresh=true;
         if(m.Msg==Display || m.Msg==Dpi) Rebuild=Refresh=true;
         if(m.Msg==Session)

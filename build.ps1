@@ -6,6 +6,7 @@ param(
     [Parameter(ParameterSetName='Checks')][switch]$Live,
     [Parameter(ParameterSetName='Checks')][switch]$Gpu,
     [Parameter(ParameterSetName='Checks')][switch]$Recovery,
+    [Parameter(ParameterSetName='Checks')][switch]$Interactive,
     [switch]$Bake
 )
 $ErrorActionPreference = 'Stop'
@@ -33,6 +34,7 @@ try {
     $framework = Split-Path $compiler
     $metadata = "$env:SystemRoot\System32\WinMetadata"
     $options = @(
+        '/win32manifest:src\App\LakeView.manifest',
         '/resource:assets\ui.tsv,ui.tsv',
         '/resource:assets\LakeView.ico,LakeView.ico','/resource:assets\Bite.ico,Bite.ico',
         "/r:$framework\System.Runtime.dll","/r:$metadata\Windows.Foundation.winmd","/r:$metadata\Windows.Devices.winmd",
@@ -46,17 +48,18 @@ try {
         'src\Rendering\Lake.frag','vendor\astronomy.dll','vendor\HYG.bin','vendor\HYG-NOTICE.txt',
         'assets\estuary.png','assets\stream.png','assets\coast.png',
         'assets\shore.png','assets\bare.png','assets\sea-shore.png','assets\sea-bare.png',
-        'assets\fish.png','assets\fish.txt','assets\fishing-banner.jpg'
+        'assets\fish.png','assets\fish.txt','assets\fishing-banner.jpg',
+        'assets\rig-0.png','assets\rig-1.png','assets\rig-2.png','assets\rig-3.png','assets\bait-dishes.png','assets\tackle.png'
     )
     $resources += $maps | ForEach-Object { "dist\$_" }
     foreach ($path in $resources) {
         $options += "/resource:$path,$([IO.Path]::GetFileName($path))"
     }
     $sources = @(
-        'src\App\Ui.cs','src\App\RenderOptions.cs','src\App\BiteAlerts.cs',
+        'src\App\Ui.cs','src\App\WelcomeDialog.cs','src\App\RenderOptions.cs','src\App\BiteAlerts.cs',
         'src\Weather\Cities.cs','src\Weather\ForecastModel.cs','src\Weather\WindowsLocation.cs','src\Weather\WeatherDialog.cs',
         'src\App\Bootstrap.cs','src\App\DesktopCoverage.cs','src\App\SceneOptions.cs','src\Weather\DesktopWeather.cs',
-        'src\Fishing\Fishing.cs','src\Fishing\FishDialog.cs','src\Fishing\CatchShow.cs','src\Fishing\WishingStars.cs',
+        'src\Fishing\Fishing.cs','src\Fishing\TackleArt.cs','src\Fishing\FishDialog.cs','src\Fishing\CatchCard.cs','src\Fishing\CatchShow.cs','src\Fishing\WishingStars.cs',
         'src\Rendering\StarField.cs','src\Rendering\Storm.cs','src\Rendering\GpuScene.cs',
         'src\Rendering\Landscape.cs','src\Rendering\Sky.cs','src\Rendering\Motion.cs'
     )
@@ -67,7 +70,9 @@ try {
         if ($LASTEXITCODE) { throw 'Checks did not compile' }
         $flags = @()
         if ($Recovery) {
-            & .\dist\Checks.exe --recovery
+            $recoveryFlags = @('--recovery')
+            if ($Interactive) { $recoveryFlags += '--interactive' }
+            & .\dist\Checks.exe @recoveryFlags
             if ($LASTEXITCODE) { throw 'Recovery checks failed' }
         }
         if ($Live) { $flags += '--live' }
@@ -77,13 +82,13 @@ try {
     } else {
         $out = if ($Stage) { 'dist\stage' } else { 'dist' }
         [void][IO.Directory]::CreateDirectory("$PSScriptRoot\$out")
-        & $compiler @options /target:winexe "/out:$out\LakeView.exe" /win32icon:assets\LakeView.ico @sources
+        & $compiler @options /target:winexe "/out:$out\FourSeasonsFishing.exe" /win32icon:assets\LakeView.ico @sources
         if ($LASTEXITCODE) { throw 'Build failed' }
-        Write-Output "Built $out\LakeView.exe"
+        Write-Output "Built $out\FourSeasonsFishing.exe"
         if ($Package) {
-            $files = "$out\LakeView.exe",'docs\usage.md','docs\weather.en.md','docs\weather.zh-Hant.md','vendor\LICENSE.txt','vendor\HYG-NOTICE.txt','vendor\WEATHER-NOTICE.txt','vendor\UNICODE-LICENSE.txt'
-            Compress-Archive -LiteralPath $files -DestinationPath "$out\LakeView-Windows.zip" -Force
-            Write-Output "Built $out\LakeView-Windows.zip"
+            $files = "$out\FourSeasonsFishing.exe",'docs\usage.md','docs\weather.en.md','docs\weather.zh-Hant.md','vendor\LICENSE.txt','vendor\HYG-NOTICE.txt','vendor\WEATHER-NOTICE.txt','vendor\UNICODE-LICENSE.txt'
+            Compress-Archive -LiteralPath $files -DestinationPath "$out\FourSeasonsFishing-Windows.zip" -Force
+            Write-Output "Built $out\FourSeasonsFishing-Windows.zip"
         }
     }
 } finally {

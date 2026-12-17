@@ -12,6 +12,26 @@ internal sealed class View : Form
 {
     private Bitmap cache;
     private GpuScene gpu;
+    // WS_EX_LAYERED and CS_OWNDC are mutually exclusive. Keep WGL on
+    // a private invisible window when Explorer composites our child.
+    private sealed class GlSurface : Form
+    {
+        protected override CreateParams CreateParams
+        {
+            get { var p=base.CreateParams; p.ClassStyle|=0x20; return p; }
+        }
+    }
+    private GlSurface surface;
+    private readonly bool layered;
+    private int previousPaint=-1;
+    internal bool Stalled()
+    {
+        bool stale=!Paused && Painted==previousPaint;
+        previousPaint=Paused ? -1 : Painted;
+        if(!stale) return false;
+        Refresh();
+        return Painted==previousPaint;
+    }
     private double travel;
     internal string Renderer { get; private set; }
     internal bool Accelerated { get { return gpu != null; } }
@@ -20,7 +40,7 @@ internal sealed class View : Form
         get
         {
             var p = base.CreateParams;
-            p.ClassStyle |= 0x20; // CS_OWNDC: WGL's pixel format belongs to this view.
+            if(!layered) p.ClassStyle |= 0x20; // CS_OWNDC: WGL's pixel format belongs to this view.
             return p;
         }
     }
@@ -61,8 +81,9 @@ internal sealed class View : Form
         if(!Paused) SetSky(sky);
     }
 
-    internal View(IntPtr host, Rectangle monitor, int seed)
+    internal View(DesktopHost host, Rectangle monitor, int seed)
     {
+        layered=host.Raised;
         Monitor = monitor;
         Animation = new Motion(seed);
         Text = Ui.S("app.view");
@@ -74,17 +95,18 @@ internal sealed class View : Form
         try
         {
             DesktopShell.Attach(this, host);
-            DesktopShell.Place(this, host, monitor);
+            DesktopShell.Place(this, host, monitor,false);
         }
         catch { Dispose(); throw; }
         if (Environment.GetEnvironmentVariable("LAKEVIEW_SOFTWARE") != "1")
         {
             try
             {
-                gpu = new GpuScene(Handle, monitor.Size, false);
-                Renderer = gpu.Device;
+                if(layered) surface=new GlSurface();
+                gpu = new GpuScene(layered ? surface.Handle : Handle, monitor.Size, layered);
+                Renderer = gpu.Device+(layered ? " (layered)" : "");
             }
-            catch (Exception error) { Renderer = "GDI: " + error.Message; }
+            catch (Exception error) { ReleaseGraphics(); Renderer = "GDI: " + error.Message; }
         }
         else Renderer = "GDI";
         DoubleBuffered = gpu == null;
@@ -92,10 +114,10 @@ internal sealed class View : Form
 
     protected override bool ShowWithoutActivation { get { return true; } }
 
-    private static Bitmap MakeFrame(Size size, Sky scene, bool fishing)
+    private static Bitmap MakeFrame(Size size, Sky scene, bool fishing,int rig)
     {
         var frame = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb);
-        using (var g = Graphics.FromImage(frame)) Landscape.Draw(g, size, scene, fishing);
+        using (var g = Graphics.FromImage(frame)) Landscape.Draw(g, size, scene, fishing,rig);
         return frame;
     }
 
@@ -113,8 +135,9 @@ internal sealed class View : Form
                 var requested = sky;
                 var size = RenderOptions.Resolution(Monitor.Size,Quality);
                 var fishing=Animation.Fishing;
-                var frame = cache == null ? MakeFrame(size, requested,fishing) : await Task.Run(() => MakeFrame(size, requested,fishing));
-                if (IsDisposed || requested != sky || fishing!=Animation.Fishing ||
+                int rig=Animation.Rig;
+                var frame = cache == null ? MakeFrame(size, requested,fishing,rig) : await Task.Run(() => MakeFrame(size, requested,fishing,rig));
+                if (IsDisposed || requested != sky || fishing!=Animation.Fishing || rig!=Animation.Rig ||
                     size!=RenderOptions.Resolution(Monitor.Size,Quality)) { frame.Dispose(); continue; }
                 if(size!=Monitor.Size)
                 {
@@ -159,14 +182,14 @@ internal sealed class View : Form
             try
             {
                 gpu.Draw(sky, Animation, time, travel, Quality);
+                if(layered) gpu.Present(e.Graphics);
                 Painted++;
                 return;
             }
             catch (Exception error)
             {
                 Renderer = "GDI: " + error.Message;
-                gpu.Dispose();
-                gpu = null;
+                ReleaseGraphics();
                 DoubleBuffered = true;
                 SetSky(sky);
             }
@@ -179,9 +202,15 @@ internal sealed class View : Form
         Painted++;
     }
 
+    private void ReleaseGraphics()
+    {
+        if(gpu!=null) { gpu.Dispose(); gpu=null; }
+        if(surface!=null) { surface.Dispose(); surface=null; }
+    }
+
     protected override void Dispose(bool disposing)
     {
-        if (disposing && gpu != null) { gpu.Dispose(); gpu = null; }
+        if (disposing) ReleaseGraphics();
         if (disposing && cache != null) { cache.Dispose(); cache = null; }
         base.Dispose(disposing);
     }
@@ -195,6 +224,12 @@ internal sealed partial class Wallpaper : ApplicationContext
     private readonly DesktopWeather weather;
     private readonly ContextMenuStrip menu = new ContextMenuStrip();
     private readonly NotifyIcon tray = new NotifyIcon();
+    private readonly ToolStripMenuItem more = new ToolStripMenuItem { Tag="tray.more" };
+    private readonly ToolStripMenuItem skyInfo = new ToolStripMenuItem { Tag="tray.sky" };
+    private readonly ToolStripMenuItem fishingOptions = new ToolStripMenuItem { Tag="tray.fishingOptions" };
+    private readonly ToolStripMenuItem enableFishing = new ToolStripMenuItem { Tag="tray.enableFishing" };
+    private readonly ToolStripMenuItem retryNow = new ToolStripMenuItem { Tag="tray.retryFailed" };
+    private readonly ToolStripMenuItem showWallpaper=new ToolStripMenuItem {Tag="tray.wallpaper"};
     private readonly ToolStripMenuItem animals = new ToolStripMenuItem { Tag="tray.animals", Checked = true, CheckOnClick = true };
     private readonly RenderOptions graphics;
     private readonly RenderMenu graphicsMenu;
@@ -205,7 +240,10 @@ internal sealed partial class Wallpaper : ApplicationContext
     private readonly Icon icon;
     private readonly Random seeds = new Random();
     private readonly bool verify, verifyPower;
-    private IntPtr host, hiddenPlant;
+    private DesktopHost host;
+    private IntPtr hiddenPlant;
+    private string attachIssue;
+    private readonly ToolStripMenuItem retryWallpaper=new ToolStripMenuItem{Tag="tray.retry"};
     private readonly DesktopEvents desktop;
     private Action openOnStart;
     private bool wasSleeping;
@@ -215,6 +253,19 @@ internal sealed partial class Wallpaper : ApplicationContext
     private static readonly string graphicsPath=Path.Combine(folder,"render.json");
     private SceneOptions saved, scene;
     private SceneDialog sceneDialog;
+    private WelcomeDialog welcome;
+
+    private void ShowWelcome()
+    {
+        if(welcome==null)
+        {
+            welcome=new WelcomeDialog(delegate(string code) {
+                language.DropDownItems[Array.IndexOf(Ui.Codes,code)].PerformClick();
+            },settings.Configure,Customize,delegate { OpenFishing(0); },game.Enabled) { Icon=icon };
+            welcome.FormClosed+=delegate { welcome=null; };
+        }
+        WeatherSettings.Present(welcome);
+    }
     private readonly ToolStripMenuItem restore = new ToolStripMenuItem { Tag="tray.reset" };
     private Sky sky;
     private DateTimeOffset lastSky;
@@ -230,6 +281,7 @@ internal sealed partial class Wallpaper : ApplicationContext
     private readonly ToolStripMenuItem animateCatch=new ToolStripMenuItem {Tag="catch.switch"};
     private readonly ToolStripMenuItem previewCatch=new ToolStripMenuItem {Tag="catch.preview"};
     private int previewIndex;
+    private WaterScene? unlocked;
     private readonly ToolStripMenuItem fishingMode=new ToolStripMenuItem { Tag="tray.mode" };
     private readonly ToolStripMenuItem fishMenu=new ToolStripMenuItem { Tag="tray.fish" };
     private readonly ToolStripMenuItem quickLift=new ToolStripMenuItem { Tag="tray.reel" };
@@ -259,6 +311,7 @@ internal sealed partial class Wallpaper : ApplicationContext
                 LocalizeMenu();
                 if(weather.City!=null) weather.City.ApplyLanguage();
                 settings.ApplyLanguage();
+                if(welcome!=null) welcome.ApplyLanguage();
                 if(sceneDialog!=null) sceneDialog.ApplyLanguage();
                 if(fishingDialog!=null) fishingDialog.ApplyLanguage();
                 biteAlerts.ApplyLanguage();
@@ -268,33 +321,82 @@ internal sealed partial class Wallpaper : ApplicationContext
             };
             language.DropDownItems.Add(item);
         }
-        menu.Items.Add(language);
+        more.DropDownItems.Add(language);
+    }
+    private void LocalizeItems(ToolStripItemCollection items)
+    {
+        foreach(ToolStripItem item in items)
+        {
+            if(item.Tag is string) item.Text=Ui.S((string)item.Tag).Replace("&","&&");
+            var group=item as ToolStripMenuItem;
+            // The language choices carry culture codes, not translation keys.
+            if(group!=null && group!=language && group.HasDropDownItems)
+                LocalizeItems(group.DropDownItems);
+        }
     }
     private void LocalizeMenu()
     {
-        foreach(ToolStripItem item in menu.Items)
-            if(item.Tag is string) item.Text=Ui.S((string)item.Tag).Replace("&","&&");
+        LocalizeItems(menu.Items);
         graphicsMenu.Localize();
         language.DropDownItems[0].Text=Ui.S("app.system");
         foreach(ToolStripMenuItem item in language.DropDownItems) item.Checked=(string)item.Tag==Ui.Choice;
     }
 
+    // Draw only the primary shortcuts. Leave checks, arrows and selection to Windows.
+    private static void ShortcutIcon(ToolStripItem item,Color color,Action<Graphics,Pen> draw)
+    {
+        if(SystemInformation.HighContrast) return;
+        int size=item.Owner.ImageScalingSize.Width;
+        var bitmap=new Bitmap(size,size);
+        using(var g=Graphics.FromImage(bitmap))
+        using(var pen=new Pen(color,1.5f))
+        {
+            g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.ScaleTransform(size/16f,size/16f);
+            pen.LineJoin=System.Drawing.Drawing2D.LineJoin.Round;
+            draw(g,pen);
+        }
+        item.Image=bitmap;
+        item.Disposed+=delegate { bitmap.Dispose(); };
+    }
+
+    private void StyleShortcuts(ToolStripItem customize,ToolStripItem location)
+    {
+        ShortcutIcon(fishMenu,PanelTheme.Teal,delegate(Graphics g,Pen p) {
+            g.DrawBezier(p,4,8,7,3,12,3,15,8);
+            g.DrawBezier(p,4,8,7,13,12,13,15,8);
+            g.DrawPolygon(p,new[]{new Point(4,8),new Point(1,5),new Point(1,11)});
+            g.DrawEllipse(p,11,7,0.6f,0.6f);
+        });
+        ShortcutIcon(customize,PanelTheme.Teal,delegate(Graphics g,Pen p) {
+            g.DrawEllipse(p,10,2,3,3);
+            g.DrawLines(p,new[]{new Point(1,13),new Point(6,5),new Point(10,11),new Point(12,8),new Point(15,13),new Point(1,13)});
+        });
+        ShortcutIcon(location,PanelTheme.Teal,delegate(Graphics g,Pen p) {
+            g.DrawBezier(p,8,15,-8,-3,24,-3,8,15);
+            g.DrawEllipse(p,6,5,4,4);
+        });
+        ShortcutIcon(quickLift,Color.FromArgb(210,82,24),delegate(Graphics g,Pen p) {
+            g.DrawLine(p,8,1,8,4);
+            g.DrawEllipse(p,5,4,6,9);
+            g.DrawLine(p,1,9,15,9);
+        });
+    }
+
     private void AddFishing()
     {
-        menu.Items.Add(fishingMode);
-        menu.Items.Add(quickLift);
-        menu.Items.Add(fishMenu);
-        menu.Items.Add(alerts);
-        menu.Items.Add(testAlert);
-        menu.Items.Add(animateCatch);
-        menu.Items.Add(previewCatch);
+        fishingOptions.DropDownItems.AddRange(new ToolStripItem[] {
+            fishingMode, new ToolStripSeparator(), alerts, testAlert,
+            new ToolStripSeparator(), animateCatch, previewCatch
+        });
+        enableFishing.Click+=delegate { if(!game.Enabled) fishingMode.PerformClick(); };
         animateCatch.Click+=delegate {
             game.ToggleAnimation();
             RefreshFishing(FishingGame.Now);
         };
         previewCatch.Click+=delegate {
             if(!game.Active || catchShow!=null || game.Data.Hook!=null) return;
-            var f=Fish.All[previewIndex++ % Fish.Common];
+            var f=game.Water.In(sky.Water).Preview(previewIndex++);
             PlayCatch(new Landing{Id=f.Id,Grams=(f.Min+f.Max)/2},true);
         };
         testAlert.Click+=delegate {
@@ -321,7 +423,6 @@ internal sealed partial class Wallpaper : ApplicationContext
             // The first click may already have landed a fish and opened the basket.
             if(FishingGame.Now-lastLift>SystemInformation.DoubleClickTime) OpenFishing(0);
         };
-        menu.Items.Add(new ToolStripSeparator());
     }
 
     private void NotifyBite()
@@ -350,20 +451,24 @@ internal sealed partial class Wallpaper : ApplicationContext
     private void Lift()
     {
         if(!game.Active) return;
+        var locked=Enum.GetValues(typeof(WaterScene)).Cast<WaterScene>().Where(w=>!game.Data.Unlocked(w)).ToArray();
         bool success=game.Lift(FishingGame.Now);
         RefreshFishing(FishingGame.Now);
         if(success)
         {
+            unlocked=locked.Where(game.Data.Unlocked).Select(w=>(WaterScene?)w).FirstOrDefault();
             lastLift=FishingGame.Now;
             if(catchShow!=null) catchShow.Close();
             if(!game.Data.CatchAnimation || !PlayCatch(game.Data.Last,false)) ShowBasket();
         }
     }
-    private void ShowBasket()
+    private void ShowBasket(bool share=false)
     {
         if(closed || !game.Enabled || desktop.Sleeping) return;
         OpenFishing(2);
-        fishingDialog.Say(game.Data.Status);
+        fishingDialog.Say(unlocked.HasValue ? Ui.F("scene.unlock",SceneOptions.WaterNames[(int)unlocked.Value]) : game.Data.Status);
+        if(share) fishingDialog.Share(game.Data.Last);
+        unlocked=null;
     }
     private bool PlayCatch(Landing item,bool preview)
     {
@@ -375,9 +480,10 @@ internal sealed partial class Wallpaper : ApplicationContext
                 Control.MouseButtons==MouseButtons.None && !fishingDialog.Bounds.Contains(Cursor.Position))
                 screen=Screen.FromControl(fishingDialog);
             catchShow=new CatchShow(item,sky,screen.Bounds,preview);
-            catchShow.FormClosed+=delegate {
+            var show=catchShow;
+            show.FormClosed+=delegate {
                 catchShow=null;
-                if(!preview) ShowBasket();
+                if(!preview) ShowBasket(show.ShareRequested);
             };
             catchShow.Show();
             catchShow.Activate();
@@ -393,9 +499,21 @@ internal sealed partial class Wallpaper : ApplicationContext
     }
     private void RefreshFishing(long now)
     {
+        if(sceneDialog!=null && revision!=game.Revision)
+        {
+            sceneDialog.RefreshWaters();
+            // A bite during an uncommitted preview belongs to the saved map.
+            if(game.Data.Hook!=null && scene.Water!=game.Data.Hook.Scene)
+            {
+                scene.Water=game.Data.Hook.Scene;
+                UpdateSky();
+            }
+        }
         revision=game.Revision; nextFishUi=now+500;
         fishingMode.Checked=game.Enabled;
-        fishMenu.Visible=alerts.Visible=animateCatch.Visible=previewCatch.Visible=game.Enabled;
+        if(welcome!=null) welcome.SetFishing(game.Enabled);
+        enableFishing.Visible=!game.Enabled;
+        fishingOptions.Visible=fishMenu.Visible=alerts.Visible=animateCatch.Visible=previewCatch.Visible=game.Enabled;
         animateCatch.Checked=game.Data.CatchAnimation;
         previewCatch.Enabled=game.Active && game.Data.Hook==null && catchShow==null;
         alerts.Checked=game.Data.Notify;
@@ -416,6 +534,9 @@ internal sealed partial class Wallpaper : ApplicationContext
     {
         var c=game.Data.Hook;
         motion.Fishing=game.Enabled;
+        motion.Gear=game.Data.EquippedTools;
+        motion.Bait=game.Data.Bait;
+        motion.FloatIndex=game.Data.FloatIndex;
         motion.BiteAge=game.Active && c!=null ? (now-game.Data.Due)/1000.0 : -1;
         if(c!=null)
         {
@@ -424,9 +545,10 @@ internal sealed partial class Wallpaper : ApplicationContext
         }
     }
 
-    private Wallpaper(bool verify, string startup)
+    private Wallpaper(bool verify, string startup,RenderOptions testOptions=null)
     {
         this.verify = verify;
+        if(!verify && String.IsNullOrEmpty(startup) && WelcomeDialog.FirstLaunch(folder)) openOnStart=ShowWelcome;
         verifyPower=startup=="--verify-power";
         saved = scene = SceneOptions.Load(scenePath);
         weather = new DesktopWeather(folder, true);
@@ -437,20 +559,30 @@ internal sealed partial class Wallpaper : ApplicationContext
         normalIcon=ReadIcon("LakeView.ico",small);
         biteIcon=ReadIcon("Bite.ico",small);
         settings = new WeatherSettings(weather, icon);
-        menu.Items.Add(status);
-        menu.Items.Add(positions);
-        menu.Items.Add(new ToolStripSeparator());
         AddFishing();
-        var settingsItem = menu.Items.Add("", null, delegate { settings.Configure(); });
+        menu.Items.Add(quickLift);
+        menu.Items.Add(retryNow);
+        menu.Items.Add(fishMenu);
         var customize = menu.Items.Add("", null, delegate { Customize(); });
-        settingsItem.Tag="tray.weather";
         customize.Tag="tray.scene";
+        var settingsItem = menu.Items.Add("", null, delegate { settings.Configure(); });
+        settingsItem.Tag="tray.weather";
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(fishingOptions);
+        menu.Items.Add(more);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("", null, delegate { ExitThread(); }).Tag="tray.quit";
+        StyleShortcuts(customize,settingsItem);
+
+        menu.Opening+=delegate { SyncWallpaperMenu(); };
+        EventHandler retry=delegate { desktop.Rebuild=desktop.Refresh=true; };
+        retryNow.Click+=retry;
+        retryWallpaper.Click+=retry;
+        skyInfo.DropDownItems.Add(status);
+        skyInfo.DropDownItems.Add(positions);
         restore.Click += delegate {
             if (SaveScene(new SceneOptions { Water=saved.Water }) && sceneDialog != null) sceneDialog.Close();
         };
-        menu.Items.Add(restore);
-        menu.Items.Add(animals);
-        menu.Items.Add(autoPause);
         autoPause.Checked=!File.Exists(Path.Combine(folder,"keep-rendering"));
         autoPause.Click+=delegate {
             string path=Path.Combine(folder,"keep-rendering");
@@ -470,17 +602,21 @@ internal sealed partial class Wallpaper : ApplicationContext
             }
             ApplyGraphics();
         };
-        graphics=verify ? new RenderOptions() : RenderOptions.Load(graphicsPath);
+        graphics=verify ? (testOptions ?? new RenderOptions()) : RenderOptions.Load(graphicsPath);
+        showWallpaper.Click+=delegate { SetWallpaper(graphics.WallpaperOff); };
         if(verifyPower) graphics.FrameLimit=24;
         graphicsMenu=new RenderMenu(graphics,delegate {
             ApplyGraphics();
             if(!verify && !graphics.Save(graphicsPath)) MessageBox.Show(Ui.S("render.error"),Ui.S("app.name"));
         });
-        menu.Items.Add(graphicsMenu);
+        graphicsMenu.DropDownItems.Add(autoPause);
+        more.DropDownItems.AddRange(new ToolStripItem[] {
+            showWallpaper, graphicsMenu, animals, enableFishing, skyInfo, restore, retryWallpaper, new ToolStripSeparator()
+        });
         AddLanguages();
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("", null, delegate { ExitThread(); }).Tag="tray.quit";
+        more.DropDownItems.Add("", null, delegate { ShowWelcome(); }).Tag="tray.guide";
         LocalizeMenu();
+        SyncWallpaperMenu();
         tray.ContextMenuStrip = menu;
         tray.Icon = normalIcon;
         UpdateSky();
@@ -513,7 +649,8 @@ internal sealed partial class Wallpaper : ApplicationContext
     {
         if (sceneDialog == null)
         {
-            sceneDialog = new SceneDialog(weather, saved, delegate(SceneOptions value) {
+            sceneDialog = new SceneDialog(weather, saved, game.Data, delegate(SceneOptions value) {
+                if(game.Data.Resolve(value.Water)!=value.Water) return;
                 scene = value;
                 UpdateSky();
             }, SaveScene) { Icon = icon };
@@ -528,6 +665,12 @@ internal sealed partial class Wallpaper : ApplicationContext
 
     private bool SaveScene(SceneOptions value)
     {
+        game.Advance(FishingGame.Now);
+        if(game.Data.Resolve(value.Water)!=value.Water)
+        {
+            RefreshFishing(FishingGame.Now);
+            return false;
+        }
         try { value.Save(scenePath); }
         catch (Exception e)
         {
@@ -552,12 +695,17 @@ internal sealed partial class Wallpaper : ApplicationContext
         };
         var instant = scene.Instant(weather.CityTime(lastSky));
         var conditions = scene.Conditions(current.current);
-        var water=FishingWater.At(weather.City,instant,scene.Season,conditions);
-        if(game==null) game=new FishingGame(verify ? null : Path.Combine(folder,"fishing.json"),new Random(),water,FishingGame.Now);
+        // Scene previews never change which fish can bite or earn map progress.
+        var water=FishingWater.At(weather.City,instant,scene.Season,conditions,saved.Water);
+        if(game==null)
+        {
+            game=new FishingGame(verify ? null : Path.Combine(folder,"fishing.json"),new Random(),water,FishingGame.Now);
+            saved.Water=game.Water.Scene;
+        }
         else game.Water=water;
         sky = new Sky(instant, observer, conditions, scene.Season, !scene.Minute.HasValue, scene.Water);
         if (sceneDialog != null) sceneDialog.RefreshClock();
-        restore.Enabled = !scene.Automatic || !saved.Automatic;
+        restore.Visible = !scene.Automatic || !saved.Automatic;
         string place = weather.City == null ? Ui.S("app.local") : weather.City.name;
         string label = place + " · " + conditions.Description;
         if(scene.Water!=WaterScene.Lake) label += " · " + SceneOptions.WaterNames[(int)scene.Water];
@@ -568,7 +716,8 @@ internal sealed partial class Wallpaper : ApplicationContext
             if (scene.Season != SeasonChoice.Auto)
                 label += " · " + SceneOptions.SeasonLabel((int)scene.Season);
         }
-        trayLabel = Ui.S("app.prefix") + label.Substring(0, Math.Min(51, label.Length));
+        trayLabel = Ui.S("app.prefix")+label;
+        if(trayLabel.Length>63) trayLabel=trayLabel.Substring(0,Char.IsHighSurrogate(trayLabel[62]) ? 62 : 63);
         if(game.Data.Hook==null || !game.Enabled) tray.Text=trayLabel;
         status.Text = label.Replace("&","&&") + (scene.Weather == WeatherChoice.Auto ? "   /   "+weather.Source(current) : "");
         positions.Text = String.Format(Ui.S("tray.positions"),
@@ -576,11 +725,38 @@ internal sealed partial class Wallpaper : ApplicationContext
         foreach (View v in views) { UpdateBite(FishingGame.Now,v.Animation); v.SetSky(sky); }
     }
 
+    private void SyncWallpaperMenu()
+    {
+        bool enabled=!graphics.WallpaperOff;
+        showWallpaper.Checked=enabled;
+        retryNow.Visible=enabled && host==null;
+        retryWallpaper.Visible=enabled && host!=null;
+        animals.Enabled=graphicsMenu.Enabled=enabled;
+    }
+
+    private void SetWallpaper(bool enabled)
+    {
+        graphics.WallpaperOff=!enabled;
+        if(!enabled)
+        {
+            bool repaint=host!=null && hiddenPlant==IntPtr.Zero;
+            Detach();
+            if(repaint && !verify) DesktopShell.RefreshWallpaper();
+        }
+        else
+        {
+            nextCheck=nextCoverage=0;
+            timer.Interval=10;
+        }
+        SyncWallpaperMenu();
+        if(!verify && !graphics.Save(graphicsPath)) MessageBox.Show(Ui.S("render.error"),Ui.S("app.name"));
+    }
+
     private void Detach()
     {
         foreach(View v in views) v.Dispose();
         views.Clear();
-        host=IntPtr.Zero;
+        host=null;
         nextCoverage=0;
         DesktopShell.PlantVisible(hiddenPlant,true);
         hiddenPlant=IntPtr.Zero;
@@ -589,25 +765,33 @@ internal sealed partial class Wallpaper : ApplicationContext
     private void EnsureDesktop()
     {
         desktop.RegisterSession();
+        if(graphics.WallpaperOff) return;
         EnsureDesktop(Screen.AllScreens.Select(s=>s.Bounds).ToArray(),ResolveDesktop);
     }
 
-    private static IntPtr ResolveDesktop()
+    private static DesktopHost ResolveDesktop()
     {
-        return DesktopShell.FindWallpaperHost(DesktopShell.FindHost());
+        return DesktopShell.FindWallpaperHost();
     }
 
-    private void EnsureDesktop(Rectangle[] screens,Func<IntPtr> resolve)
+    private void EnsureDesktop(Rectangle[] screens,Func<DesktopHost> resolve)
     {
+        if(graphics.WallpaperOff) return;
         if(!DesktopShell.Ready(host) || views.Any(v=>!DesktopShell.Attached(v,host)) ||
             !views.Select(v=>v.Monitor).SequenceEqual(screens)) Detach();
-        if(screens.Length==0 || screens.Any(s=>s.Width<=0 || s.Height<=0)) return;
+        if(screens.Length==0 || screens.Any(s=>s.Width<=0 || s.Height<=0))
+        {
+            attachIssue="no usable display bounds";
+            return;
+        }
         try
         {
-            if(host==IntPtr.Zero)
+            if(host==null)
             {
                 host=resolve();
-                if(host==IntPtr.Zero) return;
+                if(host==null) { attachIssue="missing shell or wallpaper layer"; return; }
+                if(verify) report.Add("desktop="+(host.Raised ? "layered Progman" : "WorkerW")+
+                    " parent="+host.Parent+" icons="+host.Icons+" worker="+host.Worker);
                 DesktopShell.EnableDpiScaling();
                 foreach(var bounds in screens)
                 {
@@ -616,20 +800,27 @@ internal sealed partial class Wallpaper : ApplicationContext
                     UpdateBite(FishingGame.Now,v.Animation);
                     v.SetSky(sky);
                     v.Show();
+                    DesktopShell.Place(v,host,bounds);
+                    v.Refresh();
                 }
             }
             foreach(View v in views)
             {
                 if(!DesktopShell.Matches(v,host,v.Monitor) || !DesktopShell.InFrontOfRoom(v,host))
                     DesktopShell.Place(v,host,v.Monitor);
-                if(!DesktopShell.Matches(v,host,v.Monitor)) { Detach(); return; }
+                if(!DesktopShell.Matches(v,host,v.Monitor) || v.Stalled())
+                {
+                    attachIssue="view bounds, visibility, order or paint failed on "+v.Monitor+" frames="+v.Painted;
+                    Detach(); return;
+                }
             }
+            attachIssue=null;
             CoverPlant();
         }
         // Explorer may destroy the parent during SetParent or SetWindowPos.
         // Release even a half-built layout and retry at the next health check.
-        catch(System.ComponentModel.Win32Exception) { Detach(); }
-        catch(ObjectDisposedException) { Detach(); }
+        catch(System.ComponentModel.Win32Exception error) { attachIssue=error.Message+" "+error.NativeErrorCode; Detach(); }
+        catch(ObjectDisposedException) { attachIssue="shell destroyed the view"; Detach(); }
     }
 
     private void CoverPlant()
@@ -680,9 +871,16 @@ internal sealed partial class Wallpaper : ApplicationContext
     private async void Tick(object sender, EventArgs args)
     {
         double seconds = clock.Elapsed.TotalSeconds;
-        var open=openOnStart;
-        openOnStart=null;
-        if(open!=null) open();
+        if(!desktop.Sleeping && desktop.PendingCommand!=null)
+        {
+            string command=desktop.PendingCommand;
+            desktop.PendingCommand=null;
+            if(command=="--settings") openOnStart=settings.Configure;
+            else if(command=="--fish") openOnStart=delegate { OpenFishing(0); };
+            else openOnStart=Customize;
+        }
+        var open=desktop.Sleeping ? null : openOnStart;
+        if(open!=null) { openOnStart=null; open(); }
         if(desktop.Sleeping)
         {
             if(!wasSleeping)
@@ -717,12 +915,12 @@ internal sealed partial class Wallpaper : ApplicationContext
         }
         seconds = clock.Elapsed.TotalSeconds;
         long now=FishingGame.Now;
-        if(!desktop.Sleeping && seconds>=nextCoverage) CheckCoverage(seconds);
+        if(!graphics.WallpaperOff && !desktop.Sleeping && seconds>=nextCoverage) CheckCoverage(seconds);
         bool clear=!desktop.Sleeping && WishingStars.Clear(sky,scene);
         wishes.Step(game,now,seconds,clear && views.Any(v=>!v.Paused));
         game.Advance(now);
         if(revision!=game.Revision || now>=nextFishUi || now<nextFishUi-1000) RefreshFishing(now);
-        if(desktop.Sleeping) { timer.Interval=250; return; }
+        if(desktop.Sleeping || graphics.WallpaperOff) { timer.Interval=250; return; }
         double age=clear && game.Active ? wishes.Age(seconds) : double.PositiveInfinity;
         bool sharedMotion = age<2.25 || Motion.Falling(sky) || (game.Active && game.Data.Hook!=null);
         double delay=.2;
@@ -732,13 +930,20 @@ internal sealed partial class Wallpaper : ApplicationContext
             v.Animation.WishAge=age;
             v.Animation.WishSeed=wishes.Flight;
             if(previouslyWishing && !v.Animation.Wishing && !v.Paused) v.Invalidate();
+            int rig=v.Animation.Rig;
             UpdateBite(now,v.Animation);
+            if(!v.Accelerated && rig!=v.Animation.Rig) v.SetSky(sky);
             delay=Math.Min(delay,v.Step(seconds,animals.Checked,graphics,sharedMotion));
         }
         timer.Interval=Math.Max(1,(int)Math.Ceiling(delay*1000));
         if (verify && seconds >= 12)
         {
-            if(views.Count==0 || views.Count!=Screen.AllScreens.Length) Environment.ExitCode=1;
+            report.Add(DesktopShell.Diagnostics());
+            if(views.Count==0 || views.Count!=Screen.AllScreens.Length)
+            {
+                Environment.ExitCode=1;
+                report.Add("attached=False views="+views.Count+" screens="+Screen.AllScreens.Length+" issue="+attachIssue);
+            }
             foreach (View v in views)
             {
                 bool ok = DesktopShell.Matches(v, host, v.Monitor) && DesktopShell.InFrontOfRoom(v, host) && v.Painted >= 2;
@@ -768,6 +973,7 @@ internal sealed partial class Wallpaper : ApplicationContext
             tray.Visible = false;
             if(fishingDialog!=null && !fishingDialog.IsDisposed) fishingDialog.Close();
             if(sceneDialog!=null && !sceneDialog.IsDisposed) sceneDialog.Close();
+            if(welcome!=null) welcome.Close();
             settings.Dispose();
             tray.Dispose();
             icon.Dispose();
@@ -777,15 +983,22 @@ internal sealed partial class Wallpaper : ApplicationContext
             weather.Dispose();
             foreach (View v in views) v.Dispose();
             DesktopShell.PlantVisible(hiddenPlant, true);
-            if (!verify && !DesktopShell.IsWindow(hiddenPlant)) DesktopShell.RefreshWallpaper();
-            if (verify)
+            if (!verify && !graphics.WallpaperOff && !DesktopShell.IsWindow(hiddenPlant)) DesktopShell.RefreshWallpaper();
+            if (verify && !graphics.WallpaperOff)
             {
                 for (int i = 0; i < 30 && hiddenPlant != IntPtr.Zero && !DesktopShell.Visible(hiddenPlant); ++i)
                     System.Threading.Thread.Sleep(30);
                 bool restored = hiddenPlant == IntPtr.Zero || DesktopShell.Visible(hiddenPlant);
                 if (!restored) Environment.ExitCode = 1;
                 report.Add("restored=" + restored);
-                File.WriteAllLines(Path.Combine(Application.StartupPath, "desktop-check.txt"), report);
+                const string file="desktop-check.txt";
+                try { File.WriteAllLines(Path.Combine(Application.StartupPath,file),report); }
+                catch(Exception error)
+                {
+                    if(!(error is IOException || error is UnauthorizedAccessException)) throw;
+                    Directory.CreateDirectory(folder);
+                    File.WriteAllLines(Path.Combine(folder,file),report);
+                }
             }
         }
         base.Dispose(disposing);
@@ -796,7 +1009,17 @@ internal sealed partial class Wallpaper : ApplicationContext
         bool verify = args.Length == 1 && (args[0] == "--verify" || args[0] == "--verify-power");
         using (var singleton = new System.Threading.Mutex(false, @"Local\LakeView.Wallpaper" + (verify ? ".Verify" : "")))
         {
-            try { if (!singleton.WaitOne(0)) return verify ? 2 : 0; }
+            try
+            {
+                if(!singleton.WaitOne(0))
+                {
+                    if(verify) return 2;
+                    if(DesktopEvents.Forward(args.Length==1 ? args[0] : "")) return 0;
+                    Ui.Load(folder);
+                    MessageBox.Show(Ui.S("app.running"),Ui.S("app.name"));
+                    return 2;
+                }
+            }
             catch (System.Threading.AbandonedMutexException) { }
             try
             {

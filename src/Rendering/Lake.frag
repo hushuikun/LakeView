@@ -1,7 +1,7 @@
 #version 120
 // All art coordinates are top-down. The first FBO is bottom-up in GL.
 uniform sampler2D field, relief, grove, reflection, visitors, bolt, starMap, shore;
-uniform vec4 sun, moon, air, season, conditions, clock, screen, squall, starlight, starGrid, pole, center, fishing, tug;
+uniform vec4 sun, moon, air, season, conditions, clock, screen, squall, starlight, starGrid, pole, center, fishing, tug, floatPaint;
 #define gustPower squall.x
 #define strikeX squall.z
 #define day sun.w
@@ -461,6 +461,7 @@ vec3 bank(vec2 p,vec3 back) {
         float u=clamp((1400.-p.x*1920.)/182.,0.,1.);
         uv.y-=(fishing.y-639.)*u*u*(1.5-.5*u)/540.;
     }
+    uv.y=min(539.5,uv.y*540.)/668.;
     vec4 art=texture2D(shore,uv);
     if(art.a<.001) return back;
     vec3 base=art.rgb/max(art.a,.001);
@@ -517,23 +518,25 @@ vec3 tackle(vec2 p,vec3 c) {
         c=mix(c,vec3(.83,.955,1.)*(.52+.48*light),.82*crest*(1.-wake));
         c+=vec3(.19,.28,.32)*pull*spot(sr-7.,3.);
     }
-    float height=max(0.,13.-tug.x);
+    float height=max(0.,15.-tug.x);
     float t=(q.y-fishing.y)/(fishing.w-height-fishing.y);
     if(t>0. && t<1.) {
         float x=mix(fishing.x,fishing.z+height*lean,t)+t*(1.-t)*(16.+wind*4.*sin(time*1.2))*(1.-pull);
         c=mix(c,silver,(.45+.33*pull)*spot(q.x-x,.88));
     }
-    if(abs(v.x)>13. || abs(v.y)>19.) return c;
+    if(abs(v.x)>20. || abs(v.y)>22.) return c;
     v.x+=v.y*lean;
-    vec3 red=vec3(1.,.215,.065)*light;
+    vec3 enamel=floatPaint.rgb*light;
     if(v.y>0.) {
-        c=mix(c,red,.33*spot(v.x+1.16*sin(v.y*1.5+time),2.2)*spot(v.y,5.)*sat(height/10.));
+        c=mix(c,enamel,.33*spot(v.x+1.16*sin(v.y*1.5+time),2.2)*spot(v.y,5.)*sat(height/10.));
     } else {
         v.y-=tug.x;
-        float width=.76+1.67*spot(v.y+2.9,3.1);
-        float mask=(1.-smoothstep(width-.6,width+.55,abs(v.x)))*smoothstep(-14.,-12.,v.y);
-        vec3 paint=(v.y< -9. || (v.y> -6. && v.y< -1.5))?red:silver;
-        c=mix(c,paint*(.92-.15*v.x/width),mask);
+        if(abs(v.x)<9.9 && v.y> -16.9 && v.y<2.9) {
+            vec2 cell=vec2(mod(floatPaint.w,4.),floor(floatPaint.w*.25));
+            vec2 local=(v+vec2(10.,17.))*.05;
+            vec4 dye=texture2D(shore,(vec2(0.,540.)+32.*(cell+local))/vec2(1920.,668.));
+            c=c*(1.-dye.a)+dye.rgb*light;
+        }
     }
     return c;
 }

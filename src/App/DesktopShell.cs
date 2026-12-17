@@ -6,16 +6,32 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyTitle("湖光")]
-[assembly: System.Reflection.AssemblyProduct("湖光")]
+[assembly: System.Reflection.AssemblyTitle("四时闲钓 · Four Seasons Fishing")]
+[assembly: System.Reflection.AssemblyProduct("四时闲钓 · Four Seasons Fishing")]
+
+// Keep all three HWNDs. Explorer can replace the wallpaper or icon layer
+// without replacing Progman, including during a theme or display change.
+internal sealed class DesktopHost
+{
+    internal readonly IntPtr Parent, Icons, Worker;
+    internal bool Raised { get { return Parent!=Worker; } }
+    internal DesktopHost(IntPtr parent,IntPtr icons,IntPtr worker)
+    {
+        Parent=parent; Icons=icons; Worker=worker;
+    }
+}
 
 internal static class DesktopShell
 {
+    const int ExtendedStyle=-20, Layered=0x80000, NoRedirection=0x200000;
+    [DllImport("user32.dll",SetLastError=true)] private static extern bool SetLayeredWindowAttributes(IntPtr h,uint key,byte alpha,uint flags);
+    [DllImport("user32.dll")] private static extern bool GetLayeredWindowAttributes(IntPtr h,out uint key,out byte alpha,out uint flags);
+    [DllImport("user32.dll")] private static extern IntPtr GetShellWindow();
     private const int StyleIndex = -16;
     private const int Child = 0x40000000;
     private const int Popup = unchecked((int)0x80000000);
     private const uint NoActivate = 0x10;
-    private static readonly IntPtr Top = IntPtr.Zero;
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string className, string title);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] internal static extern bool IsWindow(IntPtr window);
@@ -53,67 +69,129 @@ internal static class DesktopShell
         SetProcessDPIAware();
     }
 
+    private static bool SameShell(IntPtr a,IntPtr b)
+    {
+        int first,second;
+        return a!=IntPtr.Zero && b!=IntPtr.Zero && GetWindowThreadProcessId(a,out first)!=0 &&
+            GetWindowThreadProcessId(b,out second)!=0 && first==second;
+    }
+
+    private static IntPtr Manager()
+    {
+        var shell=GetShellWindow();
+        var name=new StringBuilder(40);
+        if(shell!=IntPtr.Zero && GetClassName(shell,name,name.Capacity)>0 && name.ToString()=="Progman") return shell;
+        var manager=FindWindow("Progman",null);
+        return shell==IntPtr.Zero || SameShell(manager,shell) ? manager : IntPtr.Zero;
+    }
+
     internal static IntPtr FindHost()
     {
+        var manager=Manager();
+        if(manager==IntPtr.Zero) return IntPtr.Zero;
+        var direct=FindWindowEx(manager,IntPtr.Zero,"SHELLDLL_DefView",null);
+        if(Visible(manager) && SameShell(manager,direct)) return direct;
         IntPtr result = IntPtr.Zero;
         EnumWindows(delegate(IntPtr window, IntPtr parameter) {
             var name = new StringBuilder(40);
             GetClassName(window, name, name.Capacity);
-            if (name.ToString() != "Progman" && name.ToString() != "WorkerW") return true;
+            if (name.ToString() != "WorkerW" || !SameShell(manager,window) || !Visible(window)) return true;
             var view = FindWindowEx(window, IntPtr.Zero, "SHELLDLL_DefView", null);
-            if (view == IntPtr.Zero || FindWindowEx(view, IntPtr.Zero, "SysListView32", null) == IntPtr.Zero) return true;
+            if (!SameShell(manager,view)) return true;
             result = view;
             return false;
         }, IntPtr.Zero);
         return result;
     }
 
-    internal static bool Ready(IntPtr host)
+    internal static bool IsRaised(IntPtr manager,IntPtr icons)
     {
-        if(host==IntPtr.Zero || !IsWindowVisible(host)) return false;
-        var name=new StringBuilder(32);
-        return GetClassName(host,name,name.Capacity)>0 && name.ToString()=="WorkerW" &&
-            FindWindowEx(host,IntPtr.Zero,"SHELLDLL_DefView",null)==IntPtr.Zero;
+        return manager!=IntPtr.Zero && icons!=IntPtr.Zero && GetParent(icons)==manager &&
+            ((GetWindowLong(manager,ExtendedStyle)&NoRedirection)!=0 ||
+             (GetWindowLong(icons,ExtendedStyle)&Layered)!=0);
     }
 
-    internal static bool Attached(Form view, IntPtr host)
+    internal static bool Ready(DesktopHost host)
     {
-        return !view.IsDisposed && view.IsHandleCreated && IsWindow(view.Handle) && GetParent(view.Handle)==host;
+        if(host==null || !Visible(host.Parent) || !Visible(host.Worker) || !IsWindow(host.Icons)) return false;
+        var current=Locate(Manager(),FindHost());
+        return current!=null && current.Parent==host.Parent && current.Worker==host.Worker && current.Icons==host.Icons;
     }
 
-    internal static IntPtr FindWallpaperHost(IntPtr icons)
+    internal static bool Attached(Form view, DesktopHost host)
     {
-        // Explorer creates a WorkerW behind the icon view when its wallpaper layer is requested.
-        var manager = FindWindow("Progman", null);
-        if (manager == IntPtr.Zero || icons == IntPtr.Zero) return IntPtr.Zero;
+        return host!=null && !view.IsDisposed && view.IsHandleCreated && IsWindow(view.Handle) &&
+            GetParent(view.Handle)==host.Parent && (GetWindowLong(view.Handle,StyleIndex)&Child)!=0;
+    }
+
+    internal static DesktopHost FindWallpaperHost()
+    {
+        var manager=Manager();
+        if(manager==IntPtr.Zero) return null;
+        // A raised desktop can have a WorkerW before the icon surface is
+        // transparent. Request composition once per attach, not on each poll.
         IntPtr ignored;
-        SendMessageTimeout(manager, 0x052C, IntPtr.Zero, IntPtr.Zero, 2, 1000, out ignored);
-        var nested = NextWallpaperWorker(manager, IntPtr.Zero);
-        return nested != IntPtr.Zero ? nested : NextWallpaperWorker(IntPtr.Zero, GetParent(icons));
+        bool responded=SendMessageTimeout(manager,0x052C,IntPtr.Zero,IntPtr.Zero,2,500,out ignored)!=IntPtr.Zero;
+        // Explorer can move or recreate the icon view during this request.
+        manager=Manager();
+        var icons=FindHost();
+        var current=Locate(manager,icons);
+        if(current!=null || !responded || !SameShell(manager,icons)) return current;
+        // Some shells need an explicit request to create the wallpaper layer.
+        SendMessageTimeout(manager,0x052C,(IntPtr)0xD,(IntPtr)1,2,500,out ignored);
+        return Locate(Manager(),FindHost());
     }
 
-    private static IntPtr NextWallpaperWorker(IntPtr parent, IntPtr after)
+    internal static string Diagnostics()
+    {
+        var manager=Manager();
+        var icons=FindHost();
+        return String.Format("windows={0} Progman={1} ex={2:X} icons={3} ex={4:X} raised={5}",
+            Environment.OSVersion.Version,manager,GetWindowLong(manager,ExtendedStyle),
+            icons,GetWindowLong(icons,ExtendedStyle),IsRaised(manager,icons));
+    }
+
+    internal static DesktopHost Locate(IntPtr manager,IntPtr icons)
+    {
+        if(!SameShell(manager,icons)) return null;
+        var parent=GetParent(icons);
+        if(!Visible(parent)) return null;
+        var nested=NextWallpaperWorker(manager,manager,parent==manager ? icons : IntPtr.Zero);
+        if(IsRaised(manager,icons))
+        {
+            if(nested==IntPtr.Zero || !Above(icons,nested)) return null;
+            return new DesktopHost(manager,icons,nested);
+        }
+        var worker=nested!=IntPtr.Zero ? nested : NextWallpaperWorker(manager,IntPtr.Zero,parent);
+        return worker==IntPtr.Zero ? null : new DesktopHost(worker,icons,worker);
+    }
+
+    private static IntPtr NextWallpaperWorker(IntPtr manager,IntPtr parent,IntPtr after)
     {
         var primary=Screen.PrimaryScreen;
         if(primary==null) return IntPtr.Zero;
-        while ((after = FindWindowEx(parent, after, "WorkerW", null)) != IntPtr.Zero)
+        for(int i=0;i<256 && (after=FindWindowEx(parent,after,"WorkerW",null))!=IntPtr.Zero;i++)
         {
             Rectangle bounds;
-            if (IsWindowVisible(after) && FindWindowEx(after, IntPtr.Zero, "SHELLDLL_DefView", null) == IntPtr.Zero &&
-                GetClientRect(after, out bounds) && bounds.Width >= primary.Bounds.Width / 2 &&
-                bounds.Height >= primary.Bounds.Height / 2) return after;
+            if (SameShell(manager,after) && IsWindowVisible(after) &&
+                FindWindowEx(after,IntPtr.Zero,"SHELLDLL_DefView",null)==IntPtr.Zero &&
+                GetClientRect(after,out bounds) && bounds.Width>=primary.Bounds.Width/2 &&
+                bounds.Height>=primary.Bounds.Height/2) return after;
         }
         return IntPtr.Zero;
     }
 
-    internal static void Attach(Form window, IntPtr shellView)
+    internal static void Attach(Form window, DesktopHost host)
     {
-        if (shellView == IntPtr.Zero) throw new InvalidOperationException(Ui.S("app.noDesktop"));
-        IntPtr handle = window.Handle;
-        SetWindowLong(handle, StyleIndex, (GetWindowLong(handle, StyleIndex) & ~Popup) | Child);
-        SetParent(handle, shellView);
-        if (GetParent(handle) != shellView) throw new Win32Exception(Ui.S("app.attachError"));
-
+        IntPtr handle=window.Handle;
+        SetWindowLong(handle,StyleIndex,(GetWindowLong(handle,StyleIndex)&~Popup)|Child);
+        SetParent(handle,host.Parent);
+        if(!Attached(window,host)) throw new Win32Exception(Ui.S("app.attachError"));
+        if(host.Raised)
+        {
+            SetWindowLong(handle,ExtendedStyle,GetWindowLong(handle,ExtendedStyle)|Layered|0x08000000|0x20);
+            if(!SetLayeredWindowAttributes(handle,0,255,2)) throw new Win32Exception(Ui.S("app.attachError"));
+        }
     }
 
     [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr window, ref Point point);
@@ -121,28 +199,47 @@ internal static class DesktopShell
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
     [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint command);
 
-    internal static void Place(Form window, IntPtr host, Rectangle bounds)
+    internal static void Place(Form window, DesktopHost host, Rectangle bounds,bool show=true)
     {
-        Point origin = bounds.Location;
-        if(!ScreenToClient(host, ref origin)) throw new Win32Exception(Ui.S("app.sizeError"));
-        if (!SetWindowPos(window.Handle, Top, origin.X, origin.Y, bounds.Width, bounds.Height, NoActivate))
+        Point origin=bounds.Location;
+        if(!Attached(window,host) || !ScreenToClient(host.Parent,ref origin))
+            throw new Win32Exception(Ui.S("app.sizeError"));
+        var after=host.Raised ? host.Icons : IntPtr.Zero;
+        if(host.Raised && (GetParent(after)!=host.Parent || !Above(after,host.Worker)))
+            throw new Win32Exception(Ui.S("app.attachError"));
+        const uint FrameChanged=0x20, Show=0x40;
+        if(!SetWindowPos(window.Handle,after,origin.X,origin.Y,bounds.Width,bounds.Height,
+            NoActivate|FrameChanged|(show ? Show : 0)))
             throw new Win32Exception(Ui.S("app.sizeError"));
     }
 
-    internal static bool Matches(Form window, IntPtr host, Rectangle bounds)
+    // Bounded walk: a concurrently recreated shell must never hang the UI.
+    internal static bool Above(IntPtr upper, IntPtr lower)
     {
-        return window.IsHandleCreated && GetParent(window.Handle) == host &&
-            window.PointToScreen(Point.Empty) == bounds.Location && window.ClientSize == bounds.Size &&
-            IsWindowVisible(window.Handle);
+        if(upper==IntPtr.Zero || lower==IntPtr.Zero || upper==lower) return false;
+        for(int i=0;i<256;i++)
+        {
+            lower=GetWindow(lower,3); // GW_HWNDPREV
+            if(lower==IntPtr.Zero) return false;
+            if(lower==upper) return true;
+        }
+        return false;
     }
 
-    internal static bool InFrontOfRoom(Form window, IntPtr host)
+    internal static bool Matches(Form window, DesktopHost host, Rectangle bounds)
     {
-        IntPtr room = FindWindowEx(host, IntPtr.Zero, null, "赛博绿植 · 桌面场景");
-        if (room == IntPtr.Zero) return true;
-        for (IntPtr h = GetWindow(window.Handle, 3); h != IntPtr.Zero; h = GetWindow(h, 3))
-            if (room == h) return false;
-        return true;
+        if(!Attached(window,host) || !IsWindowVisible(window.Handle) ||
+            window.PointToScreen(Point.Empty)!=bounds.Location || window.ClientSize!=bounds.Size) return false;
+        if(!host.Raised) return true;
+        byte alpha; uint key,flags;
+        return Above(host.Icons,window.Handle) && Above(window.Handle,host.Worker) &&
+            GetLayeredWindowAttributes(window.Handle,out key,out alpha,out flags) && (flags&2)!=0 && alpha==255;
+    }
+
+    internal static bool InFrontOfRoom(Form window, DesktopHost host)
+    {
+        IntPtr room = FindWindowEx(host.Parent, IntPtr.Zero, null, "赛博绿植 · 桌面场景");
+        return room==IntPtr.Zero || !Above(room,window.Handle);
     }
 
     // The plant is a separate child above the wallpaper. Only touch the known

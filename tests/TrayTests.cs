@@ -34,14 +34,27 @@ internal static class TrayTests
         return visible && onScreen && dialog.WindowState != FormWindowState.Minimized;
     }
 
+    static void SetProgress(FishingSave data,int total,int species,int stream=0,int river=0)
+    {
+        Array.Clear(data.Count,0,data.Count.Length);
+        for(int i=0;i<species;i++)
+        {
+            data.Count[i]=1;
+            data.Best[i]=(Fish.All[i].Min+Fish.All[i].Max)/2;
+        }
+        data.Count[0]=total-species+1;
+        data.StreamCatches=stream; data.RiverCatches=river;
+    }
+
     private static int SceneTest(DesktopWeather weather, ContextMenuStrip menu)
     {
         SceneDialog dialog = null;
+        var progress=new FishingSave();
         SceneOptions saved = new SceneOptions(), value = saved;
         var item = menu.Items.Add("自由设置…", null, delegate {
             if (dialog == null || dialog.IsDisposed)
             {
-                dialog = new SceneDialog(weather, saved, x => value = x, x => { saved = x; return true; });
+                dialog = new SceneDialog(weather, saved, progress, x => value = x, x => { saved = x; return true; });
                 dialog.FormClosed += delegate { value = saved; };
             }
             WeatherSettings.Present(dialog);
@@ -55,8 +68,25 @@ internal static class TrayTests
         ok &= Inspect<SceneDialog>("restore-hidden");
         Action<string> click = text => dialog.Controls.OfType<Button>().Single(b => b.Text == text).PerformClick();
         dialog.Controls.OfType<TrackBar>().Single().Value = 1083;
+        foreach(int i in new[]{1,2,3}) click(SceneOptions.WaterNames[i]);
+        ok &= value.Water==WaterScene.Lake;
+        Snapshot(dialog,"scene-locked");
+        SetProgress(progress,10,6);
+        dialog.RefreshWaters();
+        click(SceneOptions.WaterNames[2]);
+        click(SceneOptions.WaterNames[3]);
+        ok &= value.Water==WaterScene.Stream;
+        SetProgress(progress,50,20,12,12);
+        dialog.RefreshWaters();
         click(SceneOptions.WaterNames[1]);
         ok &= value.Water==WaterScene.River && saved.Water==WaterScene.Lake;
+        progress.Hook=new Landing{Id=0,Scene=WaterScene.Lake};
+        dialog.RefreshWaters();
+        click(SceneOptions.WaterNames[3]);
+        ok &= !dialog.Controls.OfType<Button>().Single(b=>b.Text==SceneOptions.WaterNames[3]).Enabled;
+        progress.Hook=null;
+        dialog.RefreshWaters();
+        click(SceneOptions.WaterNames[1]);
         click(SceneOptions.WeatherNames[6]);
         click(SceneOptions.SeasonNames[3]);
         ok &= value.Minute == 1083 && value.Weather == WeatherChoice.Thunder && value.Season == SeasonChoice.Autumn;
@@ -85,6 +115,48 @@ internal static class TrayTests
         return ok ? 0 : 1;
     }
 
+    static int WelcomeTest()
+    {
+        var root=Path.Combine(Path.GetTempPath(),"LakeView-"+Guid.NewGuid().ToString("N"));
+        var file=Path.Combine(root,"fishing.json.bak");
+        try
+        {
+            Require(WelcomeDialog.FirstLaunch(root),"new profile");
+            Directory.CreateDirectory(root);
+            File.WriteAllText(file,"{}");
+            Require(!WelcomeDialog.FirstLaunch(root),"existing profile");
+        }
+        finally {File.Delete(file); Directory.Delete(root);}
+        int opened=0;
+        foreach(var code in new[]{"en-US","zh-TW","zh-CN"})
+        {
+            using(var guide=new WelcomeDialog(c=>Ui.Select(null,c),()=>opened=1,()=>opened=2,()=>opened=3,true))
+            {
+                WeatherSettings.Present(guide);
+                Require(Inspect<WelcomeDialog>("welcome"),"welcome visible");
+                var combo=guide.Controls.OfType<ComboBox>().Single();
+                combo.SelectedIndex=Array.IndexOf(Ui.Codes,code);
+                Application.DoEvents();
+                Require(Ui.Choice==code && guide.Text==Ui.S("welcome.title"),"welcome language");
+                Snapshot(guide,"welcome-"+code);
+                var buttons=guide.Controls.OfType<Button>();
+                foreach(var b in buttons)
+                    Require(TextRenderer.MeasureText(b.Text,b.Font).Width<=b.Width-6,"welcome button width "+b.Text);
+                var fish=buttons.Single(b=>(string)b.Tag=="tray.fish");
+                int original=guide.Height;
+                guide.SetFishing(false);
+                Require(!fish.Visible && guide.Height<original,"hide fishing tutorial");
+                guide.SetFishing(true);
+                Require(fish.Visible && guide.Height==original,"restore guide");
+                int choice=Ui.Column+1;
+                string key=new[]{"tray.weather","tray.scene","tray.fish"}[choice-1];
+                buttons.Single(b=>(string)b.Tag==key).PerformClick();
+                Require(opened==choice && guide.IsDisposed,"open selected panel");
+            }
+        }
+        return 0;
+    }
+
     static int FishTest(ContextMenuStrip menu)
     {
         FishDialog form=null;
@@ -105,6 +177,52 @@ internal static class TrayTests
             var e=new MouseEventArgs(MouseButtons.Left,1,x*form.ClientSize.Width/864,y*form.ClientSize.Height/618,0);
             handler.Invoke(form,new object[]{e});
         };
+        click(362,32);
+        click(222,98);
+        ok&=form.VisibleSpecies().SequenceEqual(Enumerable.Range(0,30));
+        SetProgress(game.Data,10,6);
+        ok&=form.VisibleSpecies().Length==33 && !form.VisibleSpecies().Contains(37);
+        SetProgress(game.Data,5,4);
+        game.Data.LegacyStage=1;
+        Snapshot(form,"guide-unlocked");
+        ok&=form.VisibleSpecies().Length==33 && form.VisibleSpecies().Count(id=>game.Data.Count[id]>0)==4;
+        game.Data.LegacyStage=0;
+        SetProgress(game.Data,25,12,8);
+        ok&=form.VisibleSpecies().Length==36 && !form.VisibleSpecies().Contains(40);
+        SetProgress(game.Data,50,20,12,12);
+        ok&=form.VisibleSpecies().Length==42;
+        click(795,104);
+        var keyHandler=typeof(FishDialog).GetMethod("ProcessCmdKey",flags);
+        var pageField=typeof(FishDialog).GetField("page",flags);
+        foreach(var key in new[]{Keys.Right,Keys.PageDown,Keys.Left,Keys.PageUp})
+        {
+            keyHandler.Invoke(form,new object[]{new Message(),key});
+            int expected=key==Keys.Left ? 1 : key==Keys.PageUp ? 0 : 2;
+            ok&=(int)pageField.GetValue(form)==expected;
+        }
+        click(795,104); click(795,104);
+        var lake=game.Water;
+        game.Water=lake.In(WaterScene.Sea);
+        form.Refresh();
+        ok&=form.VisibleSpecies().SequenceEqual(Enumerable.Range(40,6));
+        long originalDue=game.Data.Due;
+        click(523,98);
+        ok&=form.VisibleSpecies().Length==42;
+        click(601,137);
+        ok&=form.VisibleSpecies().Length==20;
+        click(772,137);
+        ok&=form.VisibleSpecies().Length==22;
+        click(223,98);
+        ok&=form.VisibleSpecies().SequenceEqual(Enumerable.Range(20,10));
+        click(88,98);
+        ok&=form.VisibleSpecies().Length==6;
+        click(601,137);
+        ok&=form.VisibleSpecies().Length==0;
+        click(430,390);
+        ok&=form.VisibleSpecies().Length==6 && game.Water.Scene==WaterScene.Sea && game.Data.Due==originalDue;
+        Snapshot(form,"guide-sea-filters");
+        game.Water=lake;
+        click(275,36);
         click(782,318);ok&=!game.Data.Notify;
         click(782,355);ok&=!game.Data.CatchAnimation;
         click(782,355);ok&=game.Data.CatchAnimation;
@@ -136,6 +254,183 @@ internal static class TrayTests
         return ok?0:1;
     }
 
+    static void Press(Form form,Keys key)
+    {
+        if(!form.Visible && form is FishDialog)
+        {
+            using(var image=new Bitmap(form.ClientSize.Width,form.ClientSize.Height))
+            using(var g=Graphics.FromImage(image))
+                ((FishDialog)form).PaintFrame(g,image.Size,FishingGame.Now);
+        }
+        else form.Refresh();
+        var handler=form.GetType().GetMethod("ProcessCmdKey",
+            System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+        Require((bool)handler.Invoke(form,new object[]{new Message(),key}),"key "+key);
+    }
+
+    static void FitTest(Form form,Rectangle area,float factor,bool interactive)
+    {
+        if(interactive) WeatherSettings.Present(form);
+        Application.DoEvents();
+        // Exercise the actual controls and scrollbars without changing Windows DPI.
+        form.AutoScaleMode=AutoScaleMode.None;
+        using(var font=new Font(form.Font.FontFamily,form.Font.Size*factor))
+        {
+            form.Scale(new SizeF(factor,factor));
+            form.Font=font;
+            if(!interactive) form.AutoScrollMinSize=form.ClientSize;
+            PanelTheme.Fit(form,area);
+            Application.DoEvents();
+            Require(area.Contains(form.Bounds),"bounds "+form.Text+" "+form.Bounds);
+            if(factor>1) Require(form.DisplayRectangle.Height>form.ClientSize.Height,"scrolling enabled "+form.Text);
+            foreach(Control control in form.Controls)
+            {
+                if(control is Label && !(control is LinkLabel) && control.Text.Length>0)
+                {
+                    var size=TextRenderer.MeasureText(control.Text,control.Font,new Size(control.Width,10000),
+                        TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
+                    Require(size.Height<=control.Height || ((Label)control).AutoEllipsis,
+                        "wrapped text "+control.Text+" "+size.Height+" > "+control.Height);
+                }
+                if(!control.Enabled || !control.TabStop) continue;
+                if(interactive) form.ScrollControlIntoView(control);
+                var bounds=interactive ? form.ClientRectangle : form.DisplayRectangle;
+                Require(bounds.Contains(control.Bounds) && control.Width<=form.ClientSize.Width &&
+                    control.Height<=form.ClientSize.Height,"unreachable "+control.Text+" "+control.Bounds+" "+bounds);
+                if(control is Button)
+                    Require(TextRenderer.MeasureText(control.Text,control.Font).Width<=control.Width-4,"button "+control.Text);
+            }
+            if(interactive)
+            {
+                form.ScrollControlIntoView((Control)form.AcceptButton);
+                Require(form.ClientRectangle.Contains(((Control)form.AcceptButton).Bounds),"default button");
+            }
+            else Require(!form.Visible && Application.OpenForms.Count==0,"no test windows");
+            form.Font=SystemFonts.MessageBoxFont;
+        }
+    }
+
+    static int SmallPanels(DesktopWeather weather,bool interactive)
+    {
+        foreach(var code in Ui.Codes.Skip(1))
+        foreach(float scale in new[]{1f,1.5f,2f})
+        {
+            Ui.Select(null,code);
+            var area=new Rectangle(0,0,scale==2 ? 1280 : 1024,680);
+            var game=new FishingGame(null,new Random(31),FishingWater.At(null,DateTimeOffset.Now,SeasonChoice.Summer,null),FishingGame.Now);
+            SetProgress(game.Data,50,20,12,12);
+            using(var guide=new WelcomeDialog(c=>{},()=>{},()=>{},()=>{},true))
+            using(var scene=new SceneDialog(weather,new SceneOptions(),game.Data,x=>{},x=>true))
+            using(var form=new WeatherDialog(weather))
+            using(var fish=new FishDialog(game,delegate{}))
+            {
+                FitTest(guide,area,scale,interactive);
+                guide.Close();
+                FitTest(scene,area,scale,interactive);
+                var waters=scene.Controls.OfType<Button>().Where(b=>SceneOptions.WaterNames.Contains(b.Text))
+                    .OrderBy(b=>b.TabIndex).ToArray();
+                Require(waters.Length==4 && waters.Select(b=>b.Left).SequenceEqual(waters.Select(b=>b.Left).OrderBy(x=>x)),"map keyboard order");
+                scene.Close();
+                form.Controls.OfType<TextBox>().Single().Text=new string('W',80);
+                var list=form.Controls.OfType<ListBox>().Single();
+                list.Items.Add(Cities.Find(1815577));
+                list.SelectedIndex=0;
+                FitTest(form,area,scale,interactive);
+                Press(form,Keys.Escape);
+                Require(form.IsDisposed && weather.City==null,"escape leaves location unchanged");
+
+                if(interactive) WeatherSettings.Present(fish);
+                fish.Fit(area,scale);
+                Require(area.Contains(fish.Bounds),"dock bounds");
+                game.Data.Coins=5100;
+                long due=game.Data.Due;
+                Press(fish,Keys.Control|Keys.Shift|Keys.Tab);
+                // Four tabs, five bait packs, gear and float styles.
+                for(int j=0;j<11;j++) Press(fish,Keys.Tab);
+                Press(fish,Keys.Enter);
+                Press(fish,Keys.Tab);
+                Press(fish,Keys.Enter);
+                Require(game.Data.Coins==5100 && game.Data.FloatIndex==0,"await color confirmation");
+                Press(fish,Keys.Escape);
+                Require(!fish.IsDisposed && game.Data.Coins==5100,"cancel color");
+                Press(fish,Keys.Enter);
+                Press(fish,Keys.Enter);
+                Require(game.Data.Coins==4500 && game.Data.FloatIndex==1 && game.Data.Due==due,"keyboard purchase");
+                if(scale==2)
+                {
+                    using(var image=new Bitmap(fish.ClientSize.Width,fish.ClientSize.Height))
+                    using(var g=Graphics.FromImage(image))
+                    {
+                        fish.PaintFrame(g,image.Size,FishingGame.Now);
+                        image.Save(Path.Combine(Application.StartupPath,"float-shop-"+code+".png"));
+                    }
+                }
+                Press(fish,Keys.Enter);
+                Require(game.Data.FloatIndex==0 && game.Data.Coins==4500,"remove float style");
+                Press(fish,Keys.Enter);
+                Require(game.Data.FloatIndex==1 && game.Data.Coins==4500,"reuse purchased style");
+                fish.ShowPage(3);
+                for(int id=0;id<Tackle.Slots;id++)
+                {
+                    if(id>0) Press(fish,Keys.Right);
+                    for(int j=0;j<17;j++) Press(fish,Keys.Tab);
+                    Press(fish,Keys.Enter);
+                    int coins=game.Data.Coins;
+                    int bit=1<<id;
+                    Require((game.Data.EquippedTools&bit)!=0,"purchase gear");
+                    Press(fish,Keys.Enter);
+                    Require((game.Data.EquippedTools&bit)==0 && (game.Data.Tools&bit)!=0,"store gear");
+                    Press(fish,Keys.Enter);
+                    Require((game.Data.EquippedTools&bit)!=0 && game.Data.Coins==coins && game.Data.Due==due,"reequip");
+                    if(scale==2)
+                    using(var image=new Bitmap(fish.ClientSize.Width,fish.ClientSize.Height))
+                    using(var g=Graphics.FromImage(image))
+                    {
+                        fish.PaintFrame(g,image.Size,FishingGame.Now+5000);
+                        image.Save(Path.Combine(Application.StartupPath,"slot-"+code+"-"+id+".png"));
+                    }
+                }
+                if(scale==2)
+                {
+                    for(int page=0;page<=3;page+=3)
+                    using(var image=new Bitmap(fish.ClientSize.Width,fish.ClientSize.Height))
+                    using(var g=Graphics.FromImage(image))
+                    {
+                        fish.ShowPage(page);
+                        fish.PaintFrame(g,image.Size,FishingGame.Now);
+                        image.Save(Path.Combine(Application.StartupPath,"gear-"+code+"-"+page+".png"));
+                    }
+                }
+                game.Data.Due=FishingGame.Now-1000;
+                Require(game.Lift(FishingGame.Now),"share fixture landed");
+                var record=game.Data.Last;
+                long next=game.Data.Due;
+                fish.ShowPage(2);
+                Press(fish,Keys.S);
+                if(scale==2)
+                using(var image=new Bitmap(fish.ClientSize.Width,fish.ClientSize.Height))
+                using(var g=Graphics.FromImage(image))
+                {
+                    fish.PaintFrame(g,image.Size,FishingGame.Now);
+                    image.Save(Path.Combine(Application.StartupPath,"share-panel-"+code+".png"));
+                }
+                Press(fish,Keys.Escape);
+                Require(!fish.IsDisposed,"back from fresh catch");
+                fish.ShowPage(2);
+                for(int i=0;i<5;i++) Press(fish,Keys.Tab);
+                Press(fish,Keys.Enter);
+                Press(fish,Keys.Escape);
+                Require(!fish.IsDisposed && game.Data.Bag.Contains(record) && game.Data.Due==next,"basket share keeps record");
+                if(!interactive) Require(!fish.Visible && Application.OpenForms.Count==0,"no visible dock");
+                Press(fish,Keys.Control|Keys.Tab);
+                Press(fish,Keys.Escape);
+                Require(fish.IsDisposed,"close fishing");
+            }
+            Console.WriteLine("PASS: panels {0} scale={1} workingArea={2}",code,scale,area.Size);
+        }
+        return 0;
+    }
+
     static void Require(bool ok,string label)
     {
         if(!ok)throw new Exception(label);
@@ -157,7 +452,8 @@ internal static class TrayTests
         var game=new FishingGame(null,new Random(38),FishingWater.At(city,DateTimeOffset.Now,SeasonChoice.Summer,null),now);
         var original=new SceneOptions();
         var choice=original;
-        using(var scene=new SceneDialog(weather,original,x=>choice=x,x=>true))
+        SetProgress(game.Data,10,6);
+        using(var scene=new SceneDialog(weather,original,game.Data,x=>choice=x,x=>true))
         using(var form=new WeatherDialog(weather))
         using(var fish=new FishDialog(game,delegate{}))
         {
@@ -184,7 +480,7 @@ internal static class TrayTests
                 game.Data.Last=row;
             }
             game.Data.Message="图鉴点亮  ·  镜鲤  1.43 kg";
-            string[] title={"湖光 · 湖畔垂钓","湖光 · 湖畔垂釣","LakeView · Lakeside fishing"};
+            string[] title={"四时闲钓 · 湖畔垂钓","四時閒釣 · 湖畔垂釣","Four Seasons Fishing · Lakeside fishing"};
             string[] names={"长沙市","長沙市","Changsha"};
             long due=game.Data.Due;
             foreach(var code in new[]{"zh-CN","zh-TW","en-US"})
@@ -192,6 +488,13 @@ internal static class TrayTests
                 Ui.Select(null,code);
                 form.ApplyLanguage();
                 scene.ApplyLanguage();
+                using(var font=new Font(Ui.FontName,10F))
+                {
+                    var almost=new FishingSave {StreamCatches=12,RiverCatches=11};
+                    SetProgress(almost,50,20,12,11);
+                    foreach(var water in new[]{WaterScene.Stream,WaterScene.River,WaterScene.Sea})
+                        Require(TextRenderer.MeasureText(almost.Progress(water),font).Width<=434,"milestone width "+code);
+                }
                 fish.ApplyLanguage();
                 game.Water=FishingWater.At(city,new DateTimeOffset(2026,8,1,17,3,0,TimeSpan.Zero),SeasonChoice.Summer,null);
                 Application.DoEvents();
@@ -359,6 +662,9 @@ internal static class TrayTests
             using (var menu = new ContextMenuStrip())
             using (var controller = new WeatherSettings(weather, SystemIcons.Application))
             {
+                if(args.Length==0 || args[0]=="offscreen")return SmallPanels(weather,false);
+                if(args[0]=="panels")return SmallPanels(weather,true);
+                if(args.Length>0 && args[0]=="welcome")return WelcomeTest();
                 if(args.Length>0 && args[0]=="language")return LanguageTest(weather);
                 if(args.Length>0 && args[0]=="alert")return AlertTest();
                 if(args.Length>0 && args[0]=="permission")return PermissionTest(weather);

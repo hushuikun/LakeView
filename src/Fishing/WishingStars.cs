@@ -36,7 +36,7 @@ internal sealed class WishingStars
         }
         last=seconds;
         // Shorter reel waits get a proportionally faster wishing clock.
-        left-=elapsed/((d.Tools&2)!=0 ? .81 : 1);
+        left-=elapsed/d.CastScale;
         if(left>0 || Age(seconds)<2.3) return false;
         last=-1;
         if(!game.Wish(now)) return false;

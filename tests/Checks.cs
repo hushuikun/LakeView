@@ -88,6 +88,131 @@ internal static class Checks
         return new PointF((float)sumX/count,(float)sumY/count);
     }
 
+    static void CheckTackle(Sky sky)
+    {
+        var motion=new Motion(17) {Enabled=false};
+        for(int i=0;i<4;i++)
+        {
+            for(int j=0;j<i;j++)
+            {
+                int different=0;
+                for(int y=0;y<32;y++)
+                for(int x=0;x<32;x++)
+                    if((TackleArt.Floats.GetPixel(i*32+x,y).A>=128)!=(TackleArt.Floats.GetPixel(j*32+x,y).A>=128))
+                        different++;
+                Check(different>25,"distinct silhouettes "+i+" / "+j);
+            }
+        }
+        foreach(bool accelerated in new[]{false,true})
+        {
+            if(accelerated && gpu==null) continue;
+            foreach(var style in FloatStyle.All)
+            {
+                motion.FloatIndex=Array.IndexOf(FloatStyle.All,style);
+                if(accelerated) gpu.Draw(sky,motion,.5,.5*sky.Wind);
+                using(var frame=accelerated ? gpu.Snapshot() : new Bitmap(1600,900))
+                {
+                    if(!accelerated)
+                        using(var g=Graphics.FromImage(frame)) motion.Draw(g,frame.Size,sky,.5);
+                    int match=0;
+                    for(int y=585;y<614;y++)
+                    for(int x=926;x<950;x++)
+                    {
+                        var c=frame.GetPixel(x,y);
+                        if(c.A>180 && Math.Abs(c.R-style.Paint.R)+Math.Abs(c.G-style.Paint.G)+Math.Abs(c.B-style.Paint.B)<70)
+                            match++;
+                    }
+                    using(var crop=frame.Clone(new Rectangle(920,580,42,40),PixelFormat.Format32bppArgb))
+                        crop.Save("dist/float-"+accelerated+"-"+motion.FloatIndex+".png",ImageFormat.Png);
+                    Check(match>=3,"visible "+style.Paint+" GPU="+accelerated+" pixels="+match);
+                }
+            }
+            motion.FloatIndex=0;
+            using(var original=GearFrame(motion,sky,accelerated))
+            {
+                foreach(int part in new[]{1,2,4,7})
+                {
+                    motion.Gear=part;
+                    using(var variant=GearFrame(motion,sky,accelerated))
+                    {
+                        if((part&1)!=0) Changed(original,variant,new Rectangle(1440,818,122,80),150,"rod");
+                        if((part&2)!=0) Changed(original,variant,new Rectangle(1320,754,97,99),300,"reel");
+                        if((part&4)!=0) Changed(original,variant,new Rectangle(928,587,20,16),3,"sensor");
+                    }
+                }
+                motion.Gear=0;
+                for(int i=1;i<6;i++)
+                {
+                    motion.Bait=i;
+                    using(var variant=GearFrame(motion,sky,accelerated))
+                        Changed(original,variant,new Rectangle(1238,844,80,50),35,"dish "+i);
+                }
+                motion.Bait=0;
+                using(var reset=GearFrame(motion,sky,accelerated))
+                    Check(reset.GetPixel(1365,790)==original.GetPixel(1365,790),"restore original reel");
+                for(int row=0;row<3;row++)
+                {
+                    motion.Gear=31<<(row*Tackle.Slots);
+                    using(var variant=GearFrame(motion,sky,accelerated))
+                    using(var crop=variant.Clone(new Rectangle(900,498,700,402),PixelFormat.Format32bppArgb))
+                    {
+                        crop.Save("dist/set-"+row+"-"+accelerated+".png",ImageFormat.Png);
+                        Changed(original,variant,new Rectangle(1440,818,122,80),150,"rod "+row);
+                        Changed(original,variant,new Rectangle(1320,754,97,99),300,"reel "+row);
+                        Changed(original,variant,new Rectangle(928,587,20,16),3,"probe "+row);
+                        Changed(original,variant,new Rectangle(1160,687,126,150),450,"rest "+row);
+                        Changed(original,variant,new Rectangle(1450,680,150,150),2000,"net "+row);
+                    }
+                }
+                motion.Gear=(1<<0)|(1<<11)|(1<<7)|(1<<8)|(1<<4);
+                motion.Bait=3; motion.FloatIndex=3;
+                using(var mixed=GearFrame(motion,sky,accelerated))
+                using(var crop=mixed.Clone(new Rectangle(900,498,700,402),PixelFormat.Format32bppArgb))
+                {
+                    crop.Save("dist/mixed-set-"+accelerated+".png",ImageFormat.Png);
+                    Check(motion.FloatRow==2,"probe independent of style");
+                    motion.Gear^=1<<7;
+                    using(var bareProbe=GearFrame(motion,sky,accelerated))
+                    {
+                        Changed(mixed,bareProbe,new Rectangle(928,587,20,16),3,"swap probe");
+                        Check(mixed.GetPixel(1380,790)==bareProbe.GetPixel(1380,790),"probe keeps other layers");
+                    }
+                }
+                motion.Gear=7; motion.Bait=3; motion.FloatIndex=3;
+                using(var variant=GearFrame(motion,sky,accelerated))
+                using(var crop=variant.Clone(new Rectangle(900,498,700,402),PixelFormat.Format32bppArgb))
+                    crop.Save("dist/gear-bank-"+accelerated+".png",ImageFormat.Png);
+                motion.Gear=0; motion.Bait=0; motion.FloatIndex=0;
+            }
+            Console.WriteLine("PASS: distinct floats, probes, rods, reels, rests, nets, mixed sets and bait dishes GPU="+accelerated);
+        }
+    }
+
+    static Bitmap GearFrame(Motion motion,Sky sky,bool accelerated)
+    {
+        if(accelerated) { gpu.Draw(sky,motion,.5,.5*sky.Wind); return gpu.Snapshot(); }
+        var image=new Bitmap(1600,900);
+        using(var g=Graphics.FromImage(image))
+        {
+            Landscape.Draw(g,image.Size,sky,motion.Fishing,motion.Rig);
+            motion.Draw(g,image.Size,sky,.5);
+        }
+        return image;
+    }
+
+    static void Changed(Bitmap before,Bitmap after,Rectangle area,int minimum,string label)
+    {
+        int changed=0;
+        for(int y=area.Top;y<area.Bottom;y++)
+        for(int x=area.Left;x<area.Right;x++)
+        {
+            var a=before.GetPixel(x,y);
+            var b=after.GetPixel(x,y);
+            if(Math.Abs(a.R-b.R)+Math.Abs(a.G-b.G)+Math.Abs(a.B-b.B)>50) changed++;
+        }
+        Check(changed>=minimum,label+" changed pixels "+changed);
+    }
+
     static void CheckFishing(Sky sky)
     {
         Motion idle=new Motion(17) { Enabled=false };
@@ -301,7 +426,7 @@ internal static class Checks
         try
         {
             var settings=RenderOptions.Load(path);
-            Check(settings.Quality==RenderQuality.High && settings.FrameLimit==0 && settings.BatterySaver,"graphics defaults");
+            Check(!settings.WallpaperOff && settings.Quality==RenderQuality.High && settings.FrameLimit==0 && settings.BatterySaver,"graphics defaults");
             Check(settings.Saving(PowerLineStatus.Offline,false) && !settings.Saving(PowerLineStatus.Offline,true) &&
                 !settings.Saving(PowerLineStatus.Online,false) && !settings.Saving(PowerLineStatus.Unknown,false),"battery and Terminal");
             Check(settings.Period(false,true,true)==.042 && settings.Period(false,false,true)==.075 &&
@@ -329,10 +454,11 @@ internal static class Checks
                             (fps==0 || settings.Period(false,false,true)==1.0/fps),"frame limit and battery cap");
                     }
                 }
+                settings.WallpaperOff=true;
                 battery.PerformClick();
                 Check(!settings.Saving(PowerLineStatus.Offline,false) && !battery.Checked && saves>0,"disable battery saver");
                 var loaded=RenderOptions.Load(path);
-                Check(loaded.Quality==RenderQuality.Balanced && loaded.FrameLimit==60 && !loaded.BatterySaver,"graphics restart");
+                Check(loaded.WallpaperOff && loaded.Quality==RenderQuality.Balanced && loaded.FrameLimit==60 && !loaded.BatterySaver,"graphics restart");
                 File.WriteAllText(path,"{\"FrameLimit\":-1}");
                 Check(RenderOptions.Load(path).FrameLimit==0,"invalid frame limit");
                 File.WriteAllText(path,"{");
@@ -411,13 +537,15 @@ internal static class Checks
     internal static int Run(string[] args)
     {
         if(args.Contains("--soak-seconds")) return SoakTests.Run(args);
-        if(args.Contains("--recovery")) return Wallpaper.CheckRecovery();
+        if(args.Contains("--balance")) return FishingTests.Balance();
+        if(args.Contains("--recovery")) return Wallpaper.CheckRecovery(args.Contains("--interactive"));
         Storm.SessionSeed=1234;
         if (args.Contains("--storm-reel")) { StormReel(); return 0; }
         if (args.Contains("--reel")) { Reel(); return 0; }
         // Creating the guide form installs a WinForms context. The console suite has no message pump.
         System.Windows.Forms.WindowsFormsSynchronizationContext.AutoInstall=false;
         CheckGraphics();
+        Wallpaper.CheckFishingOnly();
         CheckCoverage();
         FishingTests.Run();
         System.Threading.SynchronizationContext.SetSynchronizationContext(null);
@@ -614,6 +742,7 @@ internal static class Checks
         var cold = new Sky(DateTimeOffset.Parse("2026-12-21T04:00:00Z"),city,new WeatherReading{ temperature_2m=-5,wind_speed_10m=32 });
         var south = new Sky(DateTimeOffset.Parse("2026-12-21T04:00:00Z"),new WeatherCity{ latitude=-30,longitude=113 },null);
         Check(cold.Frost>0.7 && south.Frost<0.05 && cold.Wind>day.Wind, "season, hemisphere, wind");
+        CheckTackle(day);
         if (gpu!=null) { Animated(day); CheckFishing(day); CheckWindows(night); }
         Check(day.Sun.X < 500 && day.SunStrength > 0.9 && day.MoonStrength == 0, "morning");
         Check(evening.Sun.X > 500 && evening.MoonStrength > 0, "daytime moon");

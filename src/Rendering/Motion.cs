@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 
 internal sealed class Motion
 {
@@ -154,6 +155,9 @@ internal sealed class Motion
     }
 
     internal bool Fishing=true;
+    internal int Gear, Bait, FloatIndex;
+    internal int Rig { get { return Fishing ? (Bait<<15)|(Gear & ~Tackle.Mask(Tackle.Probe)) : 0; } }
+    internal int FloatRow { get { return Tackle.Model(Gear,Tackle.Probe); } }
     internal double BiteAge=-1, Pull=1;
     internal int BiteSeed;
     internal struct Pose
@@ -214,10 +218,15 @@ internal sealed class Motion
 
     // A flexible cantilever anchored just beyond the first support. The top
     // segment of the software-rendered rod is removed from the cached scenery.
-    private static void Rod(Graphics g, Pose p, double light)
+    private void Rod(Graphics g, Pose p, double light)
     {
-        using(var body=new Pen(Color.FromArgb(24,43,48),2))
-        using(var rim=new Pen(Color.FromArgb((int)(45+130*light),159,201,202),.85f))
+        int model=Tackle.Model(Gear,Tackle.Rod);
+        Color paint=model==2 ? Color.FromArgb(135,81,40) : model==3 ? Color.FromArgb(128,35,31) :
+            model==1 ? Color.FromArgb(26,45,66) : Color.FromArgb(24,43,48);
+        Color highlight=model>=2 ? Color.FromArgb(248,183,94) : Color.FromArgb(159,201,202);
+        using(var body=new Pen(Color.FromArgb((int)(paint.R*(.4+.6*light)),(int)(paint.G*(.4+.6*light)),
+            (int)(paint.B*(.4+.6*light))),2))
+        using(var rim=new Pen(Color.FromArgb((int)(45+130*light),highlight),.85f))
         using(var silk=new Pen(Color.FromArgb((int)(40+95*light),210,237,233),.75f))
         {
             body.StartCap=body.EndCap=LineCap.Round;
@@ -257,19 +266,22 @@ internal sealed class Motion
         Pose p=FloatPose(sky,t);
         Rod(g,p,sky.Light);
         float x=p.Foot.X, y=p.Foot.Y;
-        float h=Math.Max(0,13-p.Depth),end=x+h*p.Lean;
+        float h=Math.Max(0,15-p.Depth),end=x+h*p.Lean;
         int brightness=(int)(68+187*sky.Light);
         using (var thread=new Pen(Color.FromArgb(brightness/2,217,235,242),.9f))
-        using (var paint=new SolidBrush(Color.FromArgb(brightness,brightness/5,12)))
+        using (var tint=new ImageAttributes())
         {
             float midX=(Tip.X+end)*.5f+4*(1-p.Tension), midY=(p.RodEnd.Y+y-h)*.5f;
             g.DrawBezier(thread,Tip.X,p.RodEnd.Y,midX,midY,midX,midY,end,y-h);
             var body=g.Save();
             g.SetClip(new RectangleF(x-24,y-28,48,28),CombineMode.Intersect);
-            thread.Color=Color.FromArgb(brightness,226,233,216);
-            g.DrawLine(thread,end,y-h,x,y);
-            g.FillRectangle(paint,end-.75f,y-h,1.5f,4);
-            g.FillEllipse(paint,x-2.4f,y-6+p.Depth,4.8f,5);
+            float lum=brightness/255f;
+            tint.SetColorMatrix(new ColorMatrix {Matrix00=lum,Matrix11=lum,Matrix22=lum});
+            g.TranslateTransform(x,y);
+            using(var tilt=new Matrix(1,0,-p.Lean,1,0,p.Depth)) g.MultiplyTransform(tilt);
+            g.InterpolationMode=InterpolationMode.Bilinear;
+            g.DrawImage(TackleArt.Floats,new Rectangle(-10,-17,20,20),
+                FloatIndex*32,FloatRow*32,32,32,GraphicsUnit.Pixel,tint);
             g.Restore(body);
             float progress=p.Wake<0 ? (float)(t*.41%1) : p.Wake;
             float r=5+progress*(p.Wake<0 ? 17 : 44);
@@ -334,6 +346,8 @@ internal sealed class Motion
             g.TranslateTransform(x,y);
             g.RotateTransform(pitch);
             g.ScaleTransform(s,s);
+            bool marine=sky.Water==WaterScene.Sea;
+            if(marine) g.ScaleTransform(1.17f,.85f);
             int v=(int)(light*143);
             using(var paint=new LinearGradientBrush(new PointF(0,-6),new PointF(0,6),
                 Color.FromArgb(14,42,48),Color.FromArgb(55+v,81+v,86+v)))
@@ -345,11 +359,16 @@ internal sealed class Motion
                 g.FillPolygon(fin,new[]{new PointF(-8,-3),new PointF(-7,-9),new PointF(2,-5)});
                 g.FillPolygon(fin,new[]{new PointF(-8,2),new PointF(-5,8),new PointF(0,4)});
                 g.FillPolygon(ink,new[]{new PointF(-13,flick*.52f),new PointF(-24,flick-6),
-                    new PointF(-21,flick),new PointF(-24,flick+6),new PointF(-13,2+flick*.52f)});
+                    new PointF(marine ? -17 : -21,flick),new PointF(-24,flick+6),new PointF(-13,2+flick*.52f)});
                 body.AddBezier(-16,flick*.52f,-7,-6,8,-10,17,0);
                 body.AddBezier(17,0,11,8,-3,6,-16,flick*.52f+2);
                 body.CloseFigure();
                 g.FillPath(paint,body);
+                if(marine)
+                {
+                    for(int i=0;i<6;i++) g.DrawLine(shine,-9+i*2,-2,-8+i*2,-.5f);
+                    g.FillPolygon(fin,new[]{new PointF(-12,-2),new PointF(-11,-6),new PointF(-9,-3)});
+                }
                 g.DrawBezier(shine,-9,1,0,0,6,3,13,1);
                 g.FillEllipse(ink,9,-3,2.1f,2.1f);
                 g.FillPolygon(fin,new[]{new PointF(6,1),new PointF(1,6),new PointF(1,2)});

@@ -40,7 +40,21 @@ palette="""3d5353 b9bf9c a17842
 455973 dee8f2 d58a48
 154659 4ed4be c6933d
 902d31 f3ae3a a52624
-14173e 277ab6 65459d""".splitlines()
+14173e 277ab6 65459d
+134341 83ab8b eac340
+253331 6b8668 ed753e
+365347 b1af6c b04a25
+304963 b8c8ca 617fa0
+323a30 cba54b ad5333
+433e52 b09ca4 c2786c
+082e49 30abae 45708a
+902e35 f18a73 da5347
+113452 71aeb8 eeb32c
+091936 346b9a ebba37
+4f272d bf7754 79362d
+234178 79cdee 649bcc
+09132b 24559c 147c9a
+161447 1677ac 283086""".splitlines()
 S=3
 W,H=320,156
 def col(h):return ImageColor.getrgb('#'+h)
@@ -70,6 +84,8 @@ def plate(i,shape):
     draw=ImageDraw.Draw(image)
     deep=[46,37,30,22,31,21,38,15,11,27][shape]*(.91+.045*(i%5))
     snout=[23,19,17,12,13,7,17,13,9,16][shape]
+    if i==41: deep=41
+    if i==47: snout,deep=77,23
     base=253 if shape!=8 else 290
     def axis(t):
         return 80+(math.sin(t*7.7-1.1)*22+math.sin(t*12)*6 if shape==8 else
@@ -84,9 +100,9 @@ def plate(i,shape):
     # The upper and lower lips meet at a small notch. Carry the forehead
     # and chin into the body along the existing contour's tangent.
     carp=i in (1,29,30)
-    bottom=carp or i in (12,20,21)
+    bottom=carp or i in (12,20,21,39)
     rising=i in (4,5,7,8,9,10,13,14,15,16,26,31)
-    long_jaw=shape in (5,6,8,9) or i in (8,13)
+    long_jaw=shape in (5,6,8,9) or i in (8,13,38)
     pike=i==26
     gape=39 if pike else 31 if long_jaw else 22 if rising or shape==4 else 14
     if shape in (7,8):gape=16
@@ -139,6 +155,11 @@ def plate(i,shape):
             for k in range(4):
                 ln(curve(side(.38,sign*.82),(160,80+sign*(90-k*4)),(244+k*9,80+sign*(42-k*3))),
                    (255,216,129) if k==0 else (103,212,248),1.6)
+    elif i in (38,40,42,43,47):
+        h=47 if i in (43,47) else 34
+        for sign in (-1,1):
+            fin([(241,tail),(258,tail+sign*10),(299,tail+sign*h),
+                 (275,tail+sign*14),(268,tail)])
     elif shape==8:
         p=[side(t,-1.38) for t in ts[36:]]+lower[::-1]
         poly(p,fincol)
@@ -150,7 +171,29 @@ def plate(i,shape):
         fork=275 if shape not in [6,9] else 297
         h=deep*.5+14
         fin([(240,tail),(268,tail-h*.64),(307,tail-h),(fork,tail),(305,tail+h),(272,tail+h*.71)])
-    if shape in [6] or i==31:
+    if i==47:
+        # High scalloped sail with iridescent rays and star-shaped markings.
+        for j in range(23):
+            t=.18+j*.032
+            for k in range(13):
+                u=t+.032*k/12
+                peak=14+31*math.sin(u*math.pi)**1.3-2*math.sin(k*math.pi/12)
+                a,b=side(u,-.8)
+                ln([(a,b),(a+15+27*u,b-peak)],mix(fincol,(89,228,240),.32+.30*math.sin(u*10)),1.2)
+            ln([side(t,-.8),(x(t)+15+27*t,side(t,-.8)[1]-14-31*math.sin(t*math.pi)**1.3)],(100,228,255),.8)
+            if j%2:
+                dot(x(t)+18,side(t,-.8)[1]-17-3*math.sin(t*20),1.8,(248,211,120))
+        poly([(mx,my-3),(5,my-11),(mx+10,my+2)],dark)
+        ln([(5,my-11),(mx,my-1)],(100,201,255),.85)
+    elif i in (40,42,43):
+        fin([side(.31,-.8),side(.36,-1.82),side(.49,-.75)])
+        fin([side(.58,-.7),side(.62,-1.85),side(.70,-.7)])
+        if i!=42:
+            for n in range(6):
+                t=.70+n*.045
+                for sign in (-1,1):
+                    fin([side(t,sign*.74),side(t+.023,sign*1.52),side(t+.05,sign*.7)])
+    elif shape in [6] or i==31:
         p=[side(.25,-.76)]
         for k in range(14):
             t=.26+k*.037
@@ -183,6 +226,32 @@ def plate(i,shape):
                 a,b=side(t,-.81+.19*j)
                 ln([(a-3,b-2),(a,b),(a-3,b+2)],(*light,89),.68)
                 ln([(a-2,b-2),(a+1,b),(a-2,b+2)],(*dark,78),.62)
+    if i==34:
+        dot(*side(.31,-.36),10,(245,194,65,236),4)
+    if i in (35,41,44):
+        for j in range({35:82,41:39,44:58}[i]):
+            t=rng.uniform(.26,.94)
+            a,b=side(t,rng.uniform(-.99,.42))
+            if i==35 and j%4==0:dot(a,b,3.1,(91,175,231,214))
+            shade=('#f56448' if j%4==0 else '#ffe699') if i==35 else '#79f6fa' if i==41 else '#732d26'
+            dot(a,b,rng.uniform(.6,2.1) if i!=44 else rng.uniform(1.6,5.6),(*ImageColor.getrgb(shade),210))
+    if i==40:
+        for j in range(17):
+            t=.24+j*.043
+            ln([side(t+.012*math.sin(k*.39+j),-.99+k*.038) for k in range(21+j%5)],(*dark,209),2.8)
+    if i in (36,38,42,43):
+        ln([side(t,-.06) for t in ts[23:]],(*(col("ffce22") if i==42 else dark),190),4)
+        ln([side(t,.05) for t in ts[23:]],(*light,194),1)
+    if i in (46,47):
+        for j in range(20):
+            t=.2+.039*j
+            a,b=side(t,.48 if i==46 else -.22+.28*math.sin(22*t))
+            dot(a,b,4,(46,218,246,95))
+            dot(a,b,2,(110,241,255))
+            dot(a,b,1,(255,255,255))
+            if i==47 and j%4==0:
+                ln([(a,b-7),(a,b+7)],(255,231,138),1)
+                ln([(a-4,b),(a+4,b)],(255,231,138),1)
     if i in [9,10,15,17,27,31]:
         for j in range(7):
             t=.23+j*.095
@@ -221,6 +290,14 @@ def plate(i,shape):
         g=.24 if shape!=6 else .285
         ln(curve(side(g,-.72),side(g+.06,.38),side(g-.066,.79)),dark,1.5)
         ln(curve(side(g-.013,-.58),side(g+.044,.36),side(g-.076,.75)),light,1)
+        if i==45:
+            for k in range(55):
+                u=k/54
+                wing=curve(side(g,.12),(121+80*u,24-20*u),(149+85*u,4+57*u*u))
+                ln(wing,mix((46,104,165),(173,235,255),u),3.5)
+            for k in range(0,55,5):
+                u=k/54
+                ln(curve(side(g,.12),(121+80*u,24-20*u),(149+85*u,4+57*u*u)),(228,252,255),.87)
         fin([side(g,.21),side(g+.173,.46),side(g+.127,.79),side(g+.048,.65)])
     # Let the mouth follow the local axis, including the bend of the eels.
     corner=(mx+gape,axis(gape/(base-snout))+min(deep*.23,5.5))
@@ -262,6 +339,7 @@ def plate(i,shape):
     r=2.7+deep*.054
     if shape in (4,7,8):r*=.64
     if pike:r*=.89
+    if i==46:r*=1.9
     nose_x=mx+(a-mx)*.45
     nose_y=(my+b)*.5-r*.48
     if shape not in (7,8):
@@ -276,7 +354,7 @@ def plate(i,shape):
 sheet=Image.new('RGBA',(480*3,234*((len(records)+2)//3)))
 for i,row in enumerate(records):
     assert i==int(row[10])
-    sheet.paste(plate(i,int(row[-1])),(480*(i%3),234*(i//3)))
+    sheet.paste(plate(i,int(row[12])),(480*(i%3),234*(i//3)))
 sheet.save(D/'fish.png')
 sheet.resize((540,round(sheet.height*.375))).save(root/'dist/plates.png')
 if '--plates-only' in sys.argv: raise SystemExit()

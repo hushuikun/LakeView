@@ -12,6 +12,16 @@ using System.Windows.Forms;
 internal sealed class CatchShow : Form
 {
     readonly CatchFilm film;
+    readonly bool sample;
+    internal bool ShareRequested {get;private set;}
+    Rectangle ShareButton
+    {
+        get
+        {
+            int h=Math.Max(34,Math.Min(56,ClientSize.Height/18));
+            return new Rectangle(ClientSize.Width-h*5-h/2,h/2,h*5,h);
+        }
+    }
     readonly Stopwatch clock=new Stopwatch();
     readonly Timer pulse=new Timer {Interval=25};
 
@@ -26,6 +36,7 @@ internal sealed class CatchShow : Form
         BackColor=Color.FromArgb(9,34,46);
         Bounds=screen;
         Text=Ui.S(preview ? "catch.preview" : "catch.landed");
+        sample=preview;
         film=new CatchFilm(item,sky,screen.Size,preview);
         pulse.Tick+=delegate {
             if(clock.Elapsed.TotalSeconds>=film.Duration) Close();
@@ -41,15 +52,27 @@ internal sealed class CatchShow : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         film.Paint(e.Graphics,ClientSize,clock.Elapsed.TotalSeconds);
+        if(sample) return;
+        var r=ShareButton;
+        using(var shade=new SolidBrush(Color.FromArgb(215,12,60,62)))
+        using(var font=new Font(Ui.FontName,r.Height*.38f,FontStyle.Bold,GraphicsUnit.Pixel))
+        using(var center=new StringFormat {Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center})
+        {
+            e.Graphics.FillRectangle(shade,r);
+            e.Graphics.DrawString(Ui.S("share.latest")+"  [S]",font,Brushes.White,r,center);
+        }
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys key)
     {
+        if(!sample && key==Keys.S) {ShareRequested=true;Close();return true;}
         if(key==Keys.Escape || key==Keys.Space || key==Keys.Enter) { Close();return true; }
         return base.ProcessCmdKey(ref msg,key);
     }
     protected override void OnMouseUp(MouseEventArgs e)
     {
-        if(e.Button==MouseButtons.Left) Close();
+        if(e.Button!=MouseButtons.Left) return;
+        ShareRequested=!sample && ShareButton.Contains(e.Location);
+        Close();
     }
     protected override void Dispose(bool disposing)
     {
@@ -85,7 +108,7 @@ internal sealed class CatchFilm : IDisposable
     {
         item=fish; preview=sample;
         int shape=fish.Species.Shape;
-        myth=fish.Id==Fish.Mythic;
+        myth=fish.Species.IsMythic;
         weight=Math.Min(1,Math.Sqrt(fish.Grams/11500.0));
         phase=fish.Id*2.39996;
         frequency=gait[shape,0]*(1.10-.29*weight+.09*Math.Sin(phase));
@@ -116,6 +139,8 @@ internal sealed class CatchFilm : IDisposable
                 try { Marshal.Copy(data.Scan0,pixels,0,pixels.Length); }
                 finally {tile.UnlockBits(data);}
             }
+            // A sailfish's bill extends well beyond its jaw.
+            if(fish.Id==Fish.Sailfish) { mouth=new Point(120,60+128); return; }
             // The frontmost opaque lip is the pivot, including downturned
             // carp and eel mouths that sit well away from the plate centre.
             for(int x=0;x<W;x++)
@@ -202,6 +227,7 @@ internal sealed class CatchFilm : IDisposable
         float entry=(float)(80*Math.Sin(phase+.73));
         float x=(float)(entry+(1-pull)*(121+48*Math.Sin(t*frequency*5+phase))-
             (entry+229+41*weight)*rise+effort*38*Math.Sin(6*a)*pull);
+        if(item.Id==Fish.Sailfish) x+=(float)(122*rise);
         float y=(float)(surface-(surface+99)*rise-42*settle-121*Math.Sin(Math.PI*rise)+
             13*Math.Sin(a*6)*settle-12*Math.Sin(pull*Math.PI));
         float angle=(float)(amplitude*(1-settle)+7*settle+Math.Sin(t*frequency*4+phase)*(16*effort)+

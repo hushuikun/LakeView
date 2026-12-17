@@ -40,7 +40,41 @@ internal sealed partial class Wallpaper
         }
     }
 
-    internal static int CheckRecovery()
+    // No test views, visible windows, user settings writes or real shell changes.
+    internal static void CheckFishingOnly()
+    {
+        using(var app=new Wallpaper(true,"",new RenderOptions{WallpaperOff=true}))
+        {
+            app.timer.Stop();
+            app.SyncWallpaperMenu();
+            var d=app.game.Data;
+            RequireRecovery(app.views.Count==0 && !app.showWallpaper.Checked && !app.retryNow.Available &&
+                !app.retryWallpaper.Available && app.game.Enabled && app.fishMenu.Available,"fishing only startup");
+            int bites=0;
+            app.game.Bite+=delegate {bites++;};
+            d.Notify=true;
+            d.Due=FishingGame.Now-1000;
+            app.desktop.Refresh=app.desktop.Rebuild=true;
+            app.Tick(null,EventArgs.Empty);
+            var hook=d.Hook;
+            RequireRecovery(app.views.Count==0 && hook!=null && bites==1 && app.quickLift.Available &&
+                app.game.Remaining(FishingGame.Now)>590,"bite with wallpaper disabled");
+            int tries=0;
+            Func<DesktopHost> probe=delegate {tries++;return null;};
+            var screens=new[]{new Rectangle(0,0,1024,768)};
+            app.EnsureDesktop(screens,probe);
+            RequireRecovery(tries==0,"no shell resolution when off");
+            app.showWallpaper.PerformClick();
+            app.EnsureDesktop(screens,probe);
+            RequireRecovery(tries==1 && app.showWallpaper.Checked && app.retryNow.Available,"reapply enabled");
+            app.showWallpaper.PerformClick();
+            RequireRecovery(app.graphics.WallpaperOff && d.Hook==hook && app.game.Lift(FishingGame.Now) &&
+                d.Bag.Count==1 && d.Due>FishingGame.Now,"land and recast while off");
+        }
+        Console.WriteLine("PASS: wallpaper off, no desktop retries, tray bite, re-enable, land and recast");
+    }
+
+    internal static int CheckRecovery(bool interactive)
     {
         DesktopShell.EnableDpiScaling();
         Application.EnableVisualStyles();
@@ -49,8 +83,14 @@ internal sealed partial class Wallpaper
         using(var app=new Wallpaper(true,""))
         {
             app.timer.Stop();
-            app.ExerciseRecovery();
-            app.ExerciseLanding();
+            if(interactive) app.ExerciseTray();
+            app.ExerciseRecovery(interactive);
+            if(interactive)
+            {
+                app.ExerciseLayered();
+                app.ExerciseLanding();
+            }
+            else Console.WriteLine("Skipped visible menus, dialog activation and fullscreen landing (interactive only).");
         }
         return Environment.ExitCode;
     }
@@ -107,6 +147,145 @@ internal sealed partial class Wallpaper
         Console.WriteLine("PASS: independent automatic wildlife cadence and shared weather/bite cadence");
     }
 
+    // Register only in the test process. The real shell is never reparented.
+    [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+    struct WindowClass
+    {
+        public uint style;
+        public IntPtr proc;
+        public int classBytes,windowBytes;
+        public IntPtr instance,icon,cursor,background,menu;
+        public string name;
+    }
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern ushort RegisterClass(ref WindowClass entry);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr CreateWindowEx(int ex,string type,string title,int style,int x,int y,int w,int h,IntPtr parent,IntPtr menu,IntPtr instance,IntPtr param);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
+    [DllImport("kernel32.dll",CharSet=CharSet.Ansi,ExactSpelling=true)] static extern IntPtr GetProcAddress(IntPtr module,string name);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,int flags);
+    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h,uint key,byte alpha,uint flags);
+    [DllImport("user32.dll")] static extern bool DestroyWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h,int command);
+    class RaisedDesktop : Form
+    {
+        protected override CreateParams CreateParams
+        {
+            get { var p=base.CreateParams; p.ExStyle|=0x200000; return p; }
+        }
+        protected override bool ShowWithoutActivation { get {return true;} }
+    }
+    void ExerciseLayered()
+    {
+        Signal(DesktopEvents.ActivateMessage,99);
+        RequireRecovery(desktop.PendingCommand==null,"ignore unknown activation");
+        Signal(DesktopEvents.ActivateMessage,0);
+        Pump();
+        RequireRecovery(sceneDialog!=null && sceneDialog.Visible,"second launch opens customization");
+        sceneDialog.Close();
+        var zero=IntPtr.Zero;
+        var wc=new WindowClass{instance=GetModuleHandle(null),name="WorkerW",
+            proc=GetProcAddress(GetModuleHandle("user32.dll"),"DefWindowProcW")};
+        RequireRecovery(RegisterClass(ref wc)!=0,"register simulated worker");
+        using(var parent=new RaisedDesktop{ClientSize=new Size(640,360),ShowInTaskbar=false,FormBorderStyle=FormBorderStyle.None})
+        {
+            parent.Show();
+            var h=parent.Handle;
+            var screen=Screen.PrimaryScreen.Bounds;
+            var icons=CreateWindowEx(0x80000,"Static","",0x50000000,0,0,640,360,h,zero,zero,zero);
+            RequireRecovery(SetLayeredWindowAttributes(icons,0,1,2) && DesktopShell.IsRaised(h,icons),"raised icons");
+            RequireRecovery(DesktopShell.Locate(h,icons)==null,"worker still missing");
+            var worker=CreateWindowEx(0,"WorkerW","",0x50000000,0,0,screen.Width,screen.Height,h,zero,wc.instance,zero);
+            SetWindowPos(worker,(IntPtr)1,0,0,0,0,19);
+            var layout=DesktopShell.Locate(h,icons);
+            RequireRecovery(layout!=null && layout.Raised && layout.Parent==h && layout.Worker==worker,"raised host detection");
+            var bounds=parent.RectangleToScreen(parent.ClientRectangle);
+            using(var view=new View(layout,bounds,17))
+            {
+                view.SetSky(sky);
+                view.Show();
+                DesktopShell.Place(view,layout,bounds);
+                Application.DoEvents();
+                view.Refresh();
+                int frames=view.Painted;
+                view.Refresh();
+                Console.WriteLine("Layered renderer={0} frames={1}",view.Renderer,view.Painted);
+                RequireRecovery(frames>0 && view.Painted>frames && DesktopShell.Matches(view,layout,bounds),"layered frames and placement");
+                if(views[0].Accelerated) RequireRecovery(view.Accelerated,"offscreen GPU submission");
+                SetWindowPos(view.Handle,(IntPtr)1,0,0,0,0,19);
+                RequireRecovery(!DesktopShell.Matches(view,layout,bounds),"detect layer behind wallpaper");
+                DesktopShell.Place(view,layout,bounds);
+                RequireRecovery(DesktopShell.Matches(view,layout,bounds),"restore layer order");
+                ShowWindow(view.Handle,0);
+                RequireRecovery(!DesktopShell.Matches(view,layout,bounds),"detect hidden view");
+                DesktopShell.Place(view,layout,bounds);
+                RequireRecovery(DesktopShell.Matches(view,layout,bounds),"restore hidden view");
+                DestroyWindow(worker);
+                RequireRecovery(!DesktopShell.Matches(view,layout,bounds) && DesktopShell.Locate(h,icons)==null,"worker replaced");
+                DestroyWindow(icons);
+                RequireRecovery(!DesktopShell.IsRaised(h,icons),"icons removed");
+            }
+        }
+        Console.WriteLine("PASS: activation, simulated raised desktop, layered presentation, order and visibility repair");
+    }
+
+    void CheckMenu(string expected,string snapshot)
+    {
+        menu.Show(Screen.PrimaryScreen.WorkingArea.Location);
+        try
+        {
+            var tags=menu.Items.Cast<ToolStripItem>().Where(i=>i.Available)
+                .Select(i=>i is ToolStripSeparator ? "-" : (string)i.Tag);
+            string actual=String.Join(" ",tags);
+            RequireRecovery(actual==expected,"tray order: "+actual);
+            if(Environment.GetEnvironmentVariable("LAKEVIEW_TRAY_IMAGES")=="1")
+            {
+                SnapshotMenu(menu,snapshot);
+                if(snapshot=="zh-CN")
+                {
+                    foreach(var group in new[]{fishingOptions,more})
+                    {
+                        group.ShowDropDown();
+                        SnapshotMenu(group.DropDown,(string)group.Tag);
+                        group.HideDropDown();
+                    }
+                }
+            }
+        }
+        finally { menu.Close(); }
+    }
+
+    static void SnapshotMenu(ToolStrip strip,string snapshot)
+    {
+        using(var image=new Bitmap(strip.Width,strip.Height))
+        {
+            strip.DrawToBitmap(image,strip.ClientRectangle);
+            image.Save(System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"tray-"+snapshot+".png"));
+        }
+    }
+
+    const string normalMenu="tray.fish tray.scene tray.weather - tray.fishingOptions tray.more - tray.quit";
+    void ExerciseTray()
+    {
+        string original=Ui.Choice;
+        foreach(string code in Ui.Codes.Skip(1))
+        {
+            language.DropDownItems[Array.IndexOf(Ui.Codes,code)].PerformClick();
+            CheckMenu(normalMenu,code);
+            RequireRecovery(Ui.Choice==code && more.Text==Ui.S("tray.more") &&
+                fishingOptions.Text==Ui.S("tray.fishingOptions") && alerts.Text==Ui.S("alert.switch") &&
+                autoPause.Text==Ui.S("tray.autoPause") && skyInfo.Text==Ui.S("tray.sky").Replace("&","&&") &&
+                language.DropDownItems[0].Text==Ui.S("app.system") &&
+                language.DropDownItems.Cast<ToolStripMenuItem>().Single(i=>i.Checked).Tag.ToString()==code,"tray languages");
+        }
+        fishingMode.PerformClick();
+        CheckMenu("tray.scene tray.weather - tray.more - tray.quit","disabled");
+        RequireRecovery(enableFishing.Available && enableFishing.OwnerItem==more,"enable inside settings");
+        enableFishing.PerformClick();
+        RequireRecovery(game.Enabled && !enableFishing.Available && !quickLift.Available,"restore fishing");
+        language.DropDownItems[Array.IndexOf(Ui.Codes,original)].PerformClick();
+        CheckMenu(normalMenu,"normal");
+        Console.WriteLine("PASS: compact tray, nested translations, mode off and on");
+    }
+
     void ExerciseLanding()
     {
         var data=game.Data;
@@ -121,7 +300,11 @@ internal sealed partial class Wallpaper
             stock.SequenceEqual(data.Stock),"preview independent");
         data.Due=FishingGame.Now-1000;
         game.Advance(FishingGame.Now);
-        Lift();
+        RefreshFishing(FishingGame.Now);
+        CheckMenu("tray.reel "+normalMenu,"bite");
+        RequireRecovery(!previewCatch.Enabled && !testAlert.Enabled,"no preview during bite");
+        quickLift.PerformClick();
+        RequireRecovery(!quickLift.Available,"hide countdown after landing");
         RequireRecovery(catchShow!=null && data.Bag.Count==1 && data.Count[data.Last.Id]==1,"save before showing");
         var window=catchShow;
         Application.DoEvents();
@@ -140,12 +323,21 @@ internal sealed partial class Wallpaper
         Console.WriteLine("PASS: fullscreen preview, topmost, one award, click skip, disabled catch and mode");
     }
 
-    void ExerciseRecovery()
+    void ExerciseRecovery(bool interactive)
     {
         var monitors=Screen.AllScreens.Select(s=>s.Bounds).ToArray();
         RequireRecovery(monitors.Length>0 && desktop.Taskbar!=0,"available desktop");
         Pump();
         AssertAttached(monitors);
+        var first=views[0];
+        ShowWindow(first.Handle,0);
+        EnsureDesktop();
+        RequireRecovery(views[0]==first && DesktopShell.Matches(first,host,first.Monitor),"recover a hidden view in place");
+        retryWallpaper.PerformClick();
+        Pump();
+        AssertAttached(monitors);
+        RequireRecovery(first.IsDisposed,"manual reapply releases previous views");
+        Console.WriteLine("PASS: hidden wallpaper and manual reapply");
         var state=game.Data;
         long cast=state.Start,due=state.Due;
         var stock=(int[])state.Stock.Clone();
@@ -163,14 +355,22 @@ internal sealed partial class Wallpaper
 
         ExerciseCoverage();
         var old=views.ToArray();
-        host=IntPtr.Zero;
-        EnsureDesktop(monitors,()=>IntPtr.Zero);
+        host=null;
+        EnsureDesktop(monitors,()=>null);
         RequireRecovery(views.Count==0 && old.All(v=>v.IsDisposed),"lost host released views");
-        EnsureDesktop(monitors,()=>IntPtr.Zero);
+        EnsureDesktop(monitors,()=>null);
         RequireRecovery(views.Count==0 && !closed,"missing host does not exit");
+        if(interactive)
+        {
+            CheckMenu("tray.retryFailed "+normalMenu,"recovery");
+            RequireRecovery(!retryWallpaper.Available,"one retry action");
+            retryNow.PerformClick();
+            RequireRecovery(desktop.Rebuild && desktop.Refresh,"retry from tray");
+        }
         Signal(desktop.Taskbar,0);
         Pump();
         AssertAttached(monitors);
+        if(interactive) CheckMenu(normalMenu,"restored");
         Console.WriteLine("PASS: unavailable host, retry and taskbar recovery");
         var one=monitors.Take(1).ToArray();
         EnsureDesktop(one,ResolveDesktop);

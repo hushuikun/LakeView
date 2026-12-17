@@ -91,7 +91,7 @@ internal static class Landscape
         }
     }
 
-    internal static void Draw(Graphics g, Size size, Sky scene, bool fishing=true)
+    internal static void Draw(Graphics g, Size size, Sky scene, bool fishing=true, int rig=0)
     {
         WeatherReading weather = scene.Weather;
         double light = scene.Light;
@@ -125,7 +125,7 @@ internal static class Landscape
             }
             g.Restore(lakeView);
             if(scene.Water!=WaterScene.Lake) WaterView(g,scene,haze,cover);
-            Bank(g, scene, cover, fishing);
+            Bank(g, scene, cover, fishing,rig);
             if (weather != null && weather.Fog)
                 Wash(g, new RectangleF(0, 0, 1000, 420), Color.FromArgb(58, haze), Color.FromArgb(169, haze));
         }
@@ -358,7 +358,7 @@ internal static class Landscape
         if(sea) Glow(g,163,127,22,12,Rgb(0xffcf80),(int)(215*(1-light)));
     }
 
-    private static void Bank(Graphics g, Sky scene, double cover, bool fishing)
+    private static void Bank(Graphics g, Sky scene, double cover, bool fishing,int rig)
     {
         float light = (float)(scene.Light * (1-.26*cover));
         float warmth = (float)(scene.Warmth*(1-cover));
@@ -370,8 +370,7 @@ internal static class Landscape
         color.Matrix40 = .10f*snow;
         color.Matrix41 = .12f*snow+.015f;
         color.Matrix42 = .15f*snow+.04f;
-        using (var stream = typeof(Landscape).Assembly.GetManifestResourceStream(SceneOptions.Shore(scene.Water,fishing)))
-        using (var layer = new Bitmap(stream))
+        using (var layer = TackleArt.Shore(scene.Water,fishing,rig))
         using (var tint = new ImageAttributes())
         {
             tint.SetColorMatrix(color);

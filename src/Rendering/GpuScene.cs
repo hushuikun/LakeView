@@ -9,10 +9,43 @@ using System.Text;
 
 // A private WGL context per monitor. Pass one renders the actual sky and far
 // shore. Pass two samples it above and below the waterline, then adds the
-// fishing bank and transparent wildlife. Only tests read pixels back to RAM.
+// fishing bank and transparent wildlife. Layered desktops present an offscreen frame via GDI.
 internal sealed class GpuScene : IDisposable
 {
     readonly IntPtr window;
+    IntPtr dibPixels;
+    [StructLayout(LayoutKind.Sequential)]
+    struct BitmapInfo
+    {
+        internal uint bytes;
+        internal int width,height;
+        internal ushort planes,bits;
+        internal uint compression,imageSize;
+        internal int xDensity,yDensity;
+        internal uint colours,important;
+    }
+    [DllImport("gdi32.dll")]
+    static extern int SetDIBitsToDevice(IntPtr dc,int x,int y,uint width,uint height,int sx,int sy,
+        uint start,uint lines,IntPtr pixels,ref BitmapInfo header,uint mode);
+
+    // GL and a positive-height DIB both start at the bottom left. Reuse
+    // one BGRA buffer instead of allocating and flipping a bitmap per frame.
+    internal void Present(Graphics target)
+    {
+        if(previewBuffer==0) throw new InvalidOperationException("No offscreen target");
+        if(dibPixels==IntPtr.Zero) dibPixels=Marshal.AllocHGlobal(checked(size.Width*size.Height*4));
+        glReadPixels(0,0,size.Width,size.Height,0x80E1,0x1401,dibPixels);
+        CheckError();
+        var info=new BitmapInfo{bytes=(uint)Marshal.SizeOf(typeof(BitmapInfo)),width=size.Width,
+            height=size.Height,planes=1,bits=32};
+        var destination=target.GetHdc();
+        try
+        {
+            if(SetDIBitsToDevice(destination,0,0,(uint)size.Width,(uint)size.Height,0,0,0,
+                (uint)size.Height,dibPixels,ref info,0)<=0) throw new InvalidOperationException("Layered blit failed");
+        }
+        finally { target.ReleaseHdc(destination); }
+    }
     IntPtr dc, context;
     readonly Size size;
     internal Size SceneSize { get; private set; }
@@ -22,6 +55,7 @@ internal sealed class GpuScene : IDisposable
     uint boltTexture, starTexture, shoreTexture, panoramaTexture;
     WaterScene? panorama;
     string shoreName;
+    int shoreRig=-1;
     int[] stars;
     Sky starSky;
     double starEpoch;
@@ -92,7 +126,9 @@ internal sealed class GpuScene : IDisposable
             motionTexture=Texture(4,overlay.Size,false);
             boltTexture=Texture(5,new Size(Storm.Width,Storm.Height),false);
             starTexture=Texture(6,new Size(size.Width,(size.Height+1)/2),false);
-            shoreTexture=Texture(7,new Size(1920,540),false);
+            // Pack the 128 x 64 sprite strip below the bank, keeping the eight sampler limit.
+            shoreTexture=Texture(7,new Size(1920,668),false);
+            Upload(shoreTexture,TackleArt.Floats,540);
             glViewport(0,0,size.Width,size.Height);
             CheckError();
         }
@@ -158,14 +194,14 @@ internal sealed class GpuScene : IDisposable
         return tex;
     }
 
-    static void Upload(uint texture,Bitmap image)
+    static void Upload(uint texture,Bitmap image,int y=0)
     {
         var rect=new Rectangle(Point.Empty,image.Size);
         var data=image.LockBits(rect,ImageLockMode.ReadOnly,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
         try
         {
             glBindTexture(0x0DE1,texture);
-            glTexSubImage2D(0x0DE1,0,0,0,rect.Width,rect.Height,0x80E1,0x1401,data.Scan0);
+            glTexSubImage2D(0x0DE1,0,0,y,rect.Width,rect.Height,0x80E1,0x1401,data.Scan0);
         }
         finally {image.UnlockBits(data);}
     }
@@ -229,15 +265,17 @@ internal sealed class GpuScene : IDisposable
             lastShape=storm.Shape;
         }
         string nextShore=SceneOptions.Shore(sky.Water,movement.Fishing);
-        if(shoreName!=nextShore)
+        if(shoreName!=nextShore || shoreRig!=movement.Rig)
         {
             active(0x84C7);
-            using(var stream=Resource(nextShore))
-            using(var bmp=new Bitmap(stream)) Upload(shoreTexture,bmp);
+            using(var bmp=TackleArt.Shore(sky.Water,movement.Fishing,movement.Rig)) Upload(shoreTexture,bmp);
+            shoreRig=movement.Rig;
             shoreName=nextShore;
         }
         var pose=movement.FloatPose(sky,t);
         Four("fishing",movement.Fishing ? pose.RodEnd.X : -1,pose.RodEnd.Y,pose.Foot.X,pose.Foot.Y);
+        var paint=FloatStyle.All[movement.FloatIndex].Paint;
+        Four("floatPaint",paint.R/255.0,paint.G/255.0,paint.B/255.0,movement.FloatIndex+4*movement.FloatRow);
         Four("tug",pose.Depth,pose.Lean,pose.Tension,pose.Wake);
         Four("squall",storm.Gust,storm.Flash,storm.X,(int)sky.Water);
         bool animated=movement.Wishing || movement.Current!=Motion.Visitor.None || Motion.Falling(sky);
@@ -297,6 +335,7 @@ internal sealed class GpuScene : IDisposable
 
     public void Dispose()
     {
+        if(dibPixels!=IntPtr.Zero){Marshal.FreeHGlobal(dibPixels);dibPixels=IntPtr.Zero;}
         if(overlay!=null) overlay.Dispose();
         if(context!=IntPtr.Zero)
         {
