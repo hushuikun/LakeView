@@ -536,6 +536,7 @@ internal static class Checks
 
     internal static int Run(string[] args)
     {
+        if(args.Contains("--store-media")) return StoreCapture.Run(args);
         if(args.Contains("--soak-seconds")) return SoakTests.Run(args);
         if(args.Contains("--balance")) return FishingTests.Balance();
         if(args.Contains("--recovery")) return Wallpaper.CheckRecovery(args.Contains("--interactive"));

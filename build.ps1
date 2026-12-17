@@ -65,7 +65,7 @@ try {
     )
     $sources += 'src\App\DesktopEvents.cs','src\App\DesktopShell.cs','src\App\Wallpaper.cs','src\App\SceneDialog.cs','src\Weather\WeatherSettings.cs'
     if ($Test) {
-        $sources += 'tests\Checks.cs','tests\SoakTests.cs','tests\RecoveryTests.cs','tests\WeatherTests.cs','tests\FishingTests.cs'
+        $sources += 'tests\Checks.cs','tests\StoreCapture.cs','tests\SoakTests.cs','tests\RecoveryTests.cs','tests\WeatherTests.cs','tests\FishingTests.cs'
         & $compiler @options /target:exe /out:dist\Checks.exe /main:Bootstrap /define:CHECKS @sources
         if ($LASTEXITCODE) { throw 'Checks did not compile' }
         $flags = @()

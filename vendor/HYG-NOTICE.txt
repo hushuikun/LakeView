@@ -1,4 +1,4 @@
-LakeView star data (HYG.bin)
+Four Seasons Fishing star data (HYG.bin)
 Derived from HYG Stellar Database v4.0, David Nash (Astronexus).
 https://github.com/astronexus/HYG-Database/tree/main/hyg
 https://raw.githubusercontent.com/astronexus/HYG-Database/main/hyg/CURRENT/hygdata_v40.csv.gz
@@ -7,7 +7,7 @@ The original database and this adapted subset are licensed under Creative
 Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
 https://creativecommons.org/licenses/by-sa/4.0/
 
-Changes for LakeView: excluded the Sun, retained apparent magnitude <= 6.5,
+Changes for Four Seasons Fishing: excluded the Sun, retained apparent magnitude <= 6.5,
 selected four fields and packed each as a little-endian 32-bit float.
 Records in source order: J2000 RA and declination (radians), visual magnitude,
 B-V colour index (0.43 substituted if unavailable). No star names or IDs.

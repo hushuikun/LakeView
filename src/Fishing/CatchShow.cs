@@ -51,15 +51,19 @@ internal sealed class CatchShow : Form
     }
     protected override void OnPaint(PaintEventArgs e)
     {
-        film.Paint(e.Graphics,ClientSize,clock.Elapsed.TotalSeconds);
+        PaintFrame(e.Graphics,clock.Elapsed.TotalSeconds);
+    }
+    internal void PaintFrame(Graphics graphics,double seconds)
+    {
+        film.Paint(graphics,ClientSize,seconds);
         if(sample) return;
         var r=ShareButton;
         using(var shade=new SolidBrush(Color.FromArgb(215,12,60,62)))
         using(var font=new Font(Ui.FontName,r.Height*.38f,FontStyle.Bold,GraphicsUnit.Pixel))
         using(var center=new StringFormat {Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center})
         {
-            e.Graphics.FillRectangle(shade,r);
-            e.Graphics.DrawString(Ui.S("share.latest")+"  [S]",font,Brushes.White,r,center);
+            graphics.FillRectangle(shade,r);
+            graphics.DrawString(Ui.S("share.latest")+"  [S]",font,Brushes.White,r,center);
         }
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys key)

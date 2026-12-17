@@ -25,7 +25,7 @@ cd LakeView
 - **湖畔垂钓**　开启后自动抛竿，咬钩后 10 分钟内点击倒计时或托盘图标提竿。累计钓到 10 尾、6 种开河。累计 25 尾、12 种且河里钓到 8 尾开江。累计 50 尾、20 种且河、江各钓到 12 尾开海。共 42 种常规鱼、4 种稀有隐藏鱼和 2 种神话隐藏鱼，海鱼与淡水鱼分开。提竿后可观看或跳过全屏收鱼动画。在「钓鱼选项」关闭钓鱼模式会收起钓具和相关菜单。要重新开启，选择「更多设置 → 开启钓鱼模式」。
 - **本地存档**　天气位置、场景和垂钓进度保存在 `%LOCALAPPDATA%\LakeView`。搜索和附近城市匹配在本机完成。开启天气同步后，MET Norway 会收到 IP 和城市中心坐标。
 
-[使用指南](docs/usage.md) · [开发与测试](docs/development.md) · [开发路线](docs/roadmap.md) · [第三方依赖和数据](vendor/README.md)
+[使用指南](docs/usage.md) · [开发与测试](docs/development.md) · [开发路线](docs/roadmap.md) · [Steam 发行准备](docs/steam-release.md) · [第三方依赖和数据](vendor/README.md)
 
 | 晴夜星空 | 鱼类图鉴（测试存档） |
 | --- | --- |
