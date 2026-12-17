@@ -5,8 +5,7 @@ using System.Drawing.Imaging;
 
 internal static class TackleArt
 {
-    // Top row of the small sprite strip is the standard mount, bottom row
-    // includes the finder sensor. Use the same silhouettes in both renderers.
+    // Four styles across, four probe variants per water type.
     internal const int Cell=32;
     internal static readonly Bitmap Floats=MakeFloats();
 
@@ -23,69 +22,129 @@ internal static class TackleArt
 
     static Bitmap MakeFloats()
     {
-        var sprites=new Bitmap(Cell*4,Cell*4,PixelFormat.Format32bppPArgb);
+        var sprites=new Bitmap(Cell*4,Cell*8,PixelFormat.Format32bppPArgb);
         using(var g=Graphics.FromImage(sprites))
-        using(var art=Read("tackle.png"))
         {
-            g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+            // The body shown in the shop sits under water. Keep the interchangeable
+            // antenna tips and the sensor's narrow indicator bands above the surface.
             g.SmoothingMode=SmoothingMode.AntiAlias;
+            using(var ink=new SolidBrush(Color.FromArgb(23,42,43)))
             for(int i=0;i<4;i++)
+            using(var dye=new SolidBrush(FloatStyle.All[i].Paint))
             for(int model=0;model<=Tackle.Models;model++)
             {
                 int x=i*Cell+Cell/2, y=model*Cell;
-                Icon(g,art,12+i,new Rectangle(i*Cell,y,Cell,Cell));
-                if(model==1)
-                {
-                    g.FillEllipse(Brushes.MidnightBlue,x-6,y+5,12,7);
-                    g.FillEllipse(Brushes.Turquoise,x-4,y+6,8,4);
-                    g.FillEllipse(Brushes.White,x-2,y+6,3,2);
+                // The sea float rides half submerged. Its centre band carries
+                // the same probe indicator as the long freshwater antenna.
+                int cy=y+4*Cell+23, w=i==1 ? 10 : 8;
+                g.FillEllipse(ink,x-w-1,cy-8,w*2+2,16);
+                g.FillEllipse(dye,x-w,cy-7,w*2,14);
+                if(i==2) g.FillPolygon(dye,new[]{new Point(x,cy-12),new Point(x+8,cy),new Point(x-8,cy)});
+                if(i==3) {
+                    g.FillEllipse(dye,x-7,cy-10,7,7);
+                    g.FillEllipse(dye,x,cy-10,7,7);
                 }
-                if(model==2)
-                {
-                    g.FillRectangle(Brushes.MidnightBlue,x-8,y+4,16,5);
-                    g.FillRectangle(Brushes.Gold,x-7,y+5,5,3);
-                    g.FillRectangle(Brushes.Gold,x+2,y+5,5,3);
+                g.FillEllipse(Brushes.LightYellow,x-5,cy-5,5,3);
+                g.FillRectangle(ink,x-w,cy+1,w*2,4);
+                g.FillRectangle(model==0 ? Brushes.Ivory : model==1 ? Brushes.Turquoise :
+                    model==2 ? Brushes.Gold : Brushes.Plum,x-w,cy+1,w*2,model==0 ? 1 : 3);
+                g.FillRectangle(ink,x-2,y+3,4,28);
+                g.FillRectangle(Brushes.Ivory,x-1,y+6,2,21);
+                if(i==0) {
+                    g.FillRectangle(dye,x-2,y+2,4,20);
+                    for(int j=7;j<=17;j+=5) g.FillRectangle(Brushes.Khaki,x-2,y+j,4,2);
                 }
-                if(model==3)
+                if(i==1) {
+                    g.FillEllipse(ink,x-5,y+1,10,11);
+                    g.FillEllipse(dye,x-4,y+2,8,9);
+                }
+                if(i==2) {
+                    g.FillPolygon(dye,new[]{new Point(x,y+1),new Point(x+6,y+10),
+                        new Point(x,y+18),new Point(x-6,y+10)});
+                }
+                if(i==3) {
+                    g.FillEllipse(dye,x-7,y+2,6,8);
+                    g.FillEllipse(dye,x+1,y+2,6,8);
+                    g.FillEllipse(dye,x-4,y+9,8,6);
+                }
+                g.FillRectangle(ink,x-2,y+14,4,2);
+                g.FillRectangle(dye,x-2,y+16,4,5);
+                if(model>0)
                 {
-                    g.FillPolygon(Brushes.Indigo,new[]{new Point(x,y+12),new Point(x-8,y+2),new Point(x,y+5),new Point(x+8,y+2)});
-                    g.FillEllipse(Brushes.Plum,x-3,y+4,6,6);
+                    Brush color=model==1 ? Brushes.Turquoise : model==2 ? Brushes.Gold : Brushes.Plum;
+                    g.FillRectangle(ink,x-3,y+16,6,8);
+                    g.FillRectangle(color,x-3,y+17,6,5);
+                    if(model==2) g.FillRectangle(ink,x-3,y+19,6,1);
+                    if(model==3) g.FillRectangle(Brushes.Ivory,x-1,y+17,2,5);
                 }
             }
         }
         return sprites;
     }
 
-    internal static int GearIcon(int id) {return id<6 ? 6+id : 16+id-6;}
+    // Cell 6 belongs to the carbon rod in the original atlas.
+    internal static int BaitIcon(int id) { return id==Fish.Earthworm ? 25 : id; }
 
-    // The source rectangles match the independently drawn layers in shore.py.
-    // Probe and float style animate separately and never invalidate this cache.
-    static void Part(Graphics g,Bitmap[] sets,int model,int u,int v,int x,int y,int w,int h)
+    internal static int GearIcon(int id,bool sea)
     {
-        if(sets[model]==null) sets[model]=Read("rig-"+model+".png");
-        g.DrawImage(sets[model],new Rectangle(x,y-540,w,h),u,v,w,h,GraphicsUnit.Pixel);
+        int slot=id%Tackle.Slots;
+        if(!sea && slot<=Tackle.Reel) return 26+2*(id/Tackle.Slots)+slot;
+        return id<6 ? 6+id : 16+id-6;
+    }
+
+    // Each model has a marine row and an inland row. Only the sea reel
+    // follows the grip. Winders, supports and seat boxes stay on the bank.
+    static readonly Lazy<Bitmap>[] sheets=Array.ConvertAll(new[]{0,1,2,3},
+        id=>new Lazy<Bitmap>(()=>Read("rig-"+id+".png")));
+    static readonly Lazy<Bitmap> seats=new Lazy<Bitmap>(()=>Read("seats.png"));
+    static void Part(Graphics g,int model,int u,int v,int x,int y,int w,int h)
+    {
+        var sheet=sheets[model].Value;
+        lock(sheet) g.DrawImage(sheet,new Rectangle(x,y,w,h),u,v,w,h,GraphicsUnit.Pixel);
+    }
+    internal static Bitmap Pole(int gear,bool sea)
+    {
+        var pole=new Bitmap(720,480,PixelFormat.Format32bppPArgb);
+        using(var g=Graphics.FromImage(pole))
+        {
+            Part(g,Tackle.Model(gear,Tackle.Rod),0,sea ? 0 : 480,0,0,720,480);
+            if(sea) Part(g,Tackle.Model(gear,Tackle.Reel),940,300,350,260,200,180);
+        }
+        return pole;
+    }
+    internal static void DrawGrip(Graphics g,int gear,bool sea,ImageAttributes tint)
+    {
+        var rod=sheets[Tackle.Model(gear,Tackle.Rod)].Value;
+        lock(rod) g.DrawImage(rod,new Rectangle(1400,600,520,480),200,sea ? 0 : 480,520,480,GraphicsUnit.Pixel,tint);
+        if(!sea) return;
+        var reel=sheets[Tackle.Model(gear,Tackle.Reel)].Value;
+        lock(reel) g.DrawImage(reel,new Rectangle(1550,860,200,180),940,300,200,180,GraphicsUnit.Pixel,tint);
     }
     internal static Bitmap Shore(WaterScene water,bool fishing,int rig)
     {
-        int gear=rig&0x7fff;
-        var layer=Read(SceneOptions.Shore(water,fishing && gear==0));
+        bool sea=water==WaterScene.Sea;
+        var layer=Read(sea ? "sea-bare.png" : "bare.png");
         if(!fishing) return layer;
+        int gear=rig&0x7fff, rest=Tackle.Model(gear,Tackle.Rest), box=Tackle.Model(gear,Tackle.Box);
         using(var g=Graphics.FromImage(layer))
         {
-            if(gear!=0)
+            var seat=seats.Value;
+            // Keep the starter box in its local colours. Equipped models
+            // use the same finish in every water and retain their old slot IDs.
+            int tile=box==0 ? (int)water : 3+box;
+            lock(seat) g.DrawImage(seat,new Rectangle(1680,140,240,400),tile*400,0,240,400,GraphicsUnit.Pixel);
+            if(sea)
             {
-                var sets=new Bitmap[Tackle.Models+1];
-                try
-                {
-                    Part(g,sets,Tackle.Model(gear,Tackle.Basket),720,0,1700,720,220,360);
-                    Part(g,sets,Tackle.Model(gear,Tackle.Rest),940,0,1350,745,200,300);
-                    Part(g,sets,Tackle.Model(gear,Tackle.Rod),0,0,1200,600,720,480);
-                    Part(g,sets,Tackle.Model(gear,Tackle.Reel),940,300,1550,860,200,180);
-                }
-                finally { foreach(var set in sets) if(set!=null) set.Dispose(); }
+                Part(g,rest,940,0,1310,205,200,300);
+                Part(g,0,1140,0,1708,400,60,140);
+            }
+            else
+            {
+                Part(g,rest,720,480,1320,220,460,320);
+                Part(g,Tackle.Model(gear,Tackle.Reel),720,800,1554,430,120,80);
             }
             using(var dishes=Read("bait-dishes.png"))
-                g.DrawImage(dishes,new Rectangle(1486,473,96,60),96*(rig>>15),0,96,60,GraphicsUnit.Pixel);
+                g.DrawImage(dishes,new Rectangle(1466,443,96,60),96*(rig>>15),0,96,60,GraphicsUnit.Pixel);
         }
         return layer;
     }

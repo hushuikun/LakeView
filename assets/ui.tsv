@@ -16,7 +16,20 @@ welcome.title	欢迎来到四时闲钓	歡迎來到四時閒釣	Welcome to Four 
 welcome.tray	按 Win + D 查看桌面。右键托盘图标，在「更多设置」可单独开关动态壁纸，关掉壁纸后仍可钓鱼。	按 Win + D 查看桌面。在系統匣圖示按右鍵，於「更多設定」可單獨開關動態桌布，關閉後仍可釣魚。	Press Win + D to see the desktop. Right-click the tray icon and use More settings to turn live wallpaper off and keep fishing.
 welcome.scene	预览时间、天气、季节和水域。保存后生效，取消可还原。	預覽時間、天氣、季節與水域。儲存後生效，取消可還原。	Preview the time, weather, season and water. Save to keep your changes.
 welcome.weather	默认离线模拟。选好城市后，可自愿开启预报同步，无需授权定位。	預設離線模擬。選好城市後，可自行開啟預報同步，無須授權定位。	Weather runs offline by default. Choose a city to opt in to forecasts. No location access needed.
-welcome.fish	自动抛竿。双击托盘图标打开钓台，咬钩后 10 分钟内点击提醒卡片提竿。	自動拋竿。按兩下系統匣圖示開啟釣台，上鉤後 10 分鐘內點擊提醒卡片提竿。	Casting is automatic. Double-click the tray icon for the dock. Reel in within 10 minutes of a bite.
+welcome.fish	双击托盘图标打开钓台，可切换自动或手动抛竿。咬钩后有 10 分钟提竿。	按兩下系統匣圖示開啟釣台，可切換自動或手動拋竿。上鉤後有 10 分鐘提竿。	Double-click the tray icon to choose automatic or manual casting. Reel in within 10 minutes of a bite.
+cast.animation	抛竿动画	拋竿動畫	Cast animation
+cast.auto	自动抛竿	自動拋竿	Auto-cast
+cast.ready	等待抛竿	等待拋竿	Ready to cast
+cast.go	抛竿	拋竿	Cast
+cast.key	抛竿  ·  空格	拋竿  ·  空白鍵	Cast  ·  Space
+cast.retrieve	收竿	收竿	Bring line in
+cast.confirm	确认结束这一竿？	確定結束這一竿？	End this cast?
+cast.hint	先选饵，再抛竿。抛竿时才扣饵并开始计时。	先選餌，再拋竿。拋竿時才扣餌並開始計時。	Choose bait, then cast to use one portion and start timing.
+cast.manual	手动模式 · 收竿或换饵会结束本竿，已用的饵不退。	手動模式 · 收竿或換餌會結束本竿，已用的餌不退。	Retrieving or changing bait ends this cast. Used bait is lost.
+cast.cost	手动抛竿，每竿 1 份	手動拋竿，每竿 1 份	Manual casting · 1 portion per cast
+log.idle	已收竿，选好鱼饵后可手动抛竿。	已收竿，選好魚餌後可手動拋竿。	Line in. Choose bait and cast when ready.
+log.missed	鱼已逃走，等待手动抛竿。	魚已逃走，等待手動拋竿。	Fish escaped. Cast again when ready.
+log.thrown	已用{0}抛竿。	已用{0}拋竿。	Cast with {0}.
 welcome.done	知道了	知道了	Got it
 tray.retry	重新应用壁纸	重新套用桌布	Reapply wallpaper
 tray.retryFailed	壁纸未显示 · 重试	桌布未顯示 · 重試	Wallpaper unavailable · Retry
@@ -107,15 +120,21 @@ scene.weather	天气	天氣	Weather
 scene.season	季节	季節	Season
 scene.water	水域	水域	Waterscape
 scene.waters	湖 · 远山|江 · 长桥|河 · 林湾|海 · 灯塔	湖 · 遠山|江 · 長橋|河 · 林灣|海 · 燈塔	Lake|Wide river|Stream|Sea
-scene.total	{0}   累计 {1}/{2} 尾 · {3}/{4} 种	{0}   累計 {1}/{2} 尾 · {3}/{4} 種	{0}   {1}/{2} fish · {3}/{4} species
+scene.total	累计 {0}/{1} 尾 · {2}/{3} 种	累計 {0}/{1} 尾 · {2}/{3} 種	{0}/{1} fish · {2}/{3} species
 scene.stream	 · 河 {0}/{1} 尾	 · 河 {0}/{1} 尾	 · Stream {0}/{1}
 scene.river	 · 江 {0}/{1} 尾	 · 江 {0}/{1} 尾	 · Wide river {0}/{1}
 scene.ready	已解锁	已解鎖	Unlocked
 scene.locked	尚未解锁	尚未解鎖	Locked
 scene.hooked	鱼已咬钩，请先提竿再换水域。	魚已上鉤，請先提竿再換水域。	Reel in before switching waters.
 scene.collect	还差新鱼种，试试换水域或按图鉴选饵。	還差新魚種，試著換水域或依圖鑑選餌。	Need new species? Try other waters or check bait clues.
-scene.switch	保存后切换钓场，保留当前鱼饵和等待进度。	儲存後切換釣場，保留目前魚餌與等待進度。	Save to fish here. Your bait and timer carry over.
-scene.unlock	解锁了{0}！在「自由设置」切换。	解鎖了{0}！在「自訂設定」切換。	{0} unlocked! Visit Customize scene to switch.
+scene.switch	保存后切换钓场。解锁进度见「钓台 → 地图解锁」。	儲存後切換釣場。解鎖進度見「釣台 → 地圖解鎖」。	Save to switch. See Dock → Maps for progress.
+scene.unlock	解锁了{0}！去「钓台 → 地图解锁」切换。	解鎖了{0}！到「釣台 → 地圖解鎖」切換。	{0} unlocked! Switch in Dock → Maps.
+maps.title	地图解锁	地圖解鎖	Maps
+maps.back	返回钓台	返回釣台	Back to dock
+maps.here	当前钓场	目前釣場	Fishing here
+maps.go	前往	前往	Fish here
+maps.keep	切换水域会保留鱼饵、等待进度和许愿流星。	切換水域會保留魚餌、等待進度和許願流星。	Switching keeps your bait, timer and wishing stars.
+maps.found	图鉴已收录 {0} / {1} 种	圖鑑已收錄 {0} / {1} 種	{0} / {1} species found
 water.names	湖|江|河|海	湖|江|河|海	Lake|Wide river|Stream|Sea
 water.local	本地	本機	Local
 water.climate	各地|温带|冷水|暖水	各地|溫帶|冷水|暖水	All regions|Temperate|Cold|Warm
@@ -128,9 +147,10 @@ conditions	跟随现实|晴天|多云|阴天|雾天|下雨|雷雨|下雪	跟隨�
 species	鲫鱼|鲤鱼|草鱼|青鱼|鲢鱼|鳙鱼|团头鲂|白条|翘嘴鲌|马口鱼|宽鳍鱲|彩石鲋|黄颡鱼|鲶鱼|乌鳢|鳜鱼|大口黑鲈|罗非鱼|红鲫|麦穗鱼|细鳞鲴|泥鳅|黄鳝|鳗鲡|虹鳟|褐鳟|白斑狗鱼|河鲈|丁鱥|镜鲤|月华锦鲤|雾岚龙鲈|流霞金鳟|星澜鳐鲤|香鱼|溪红点鲑|柳根鱼|长春鳊|鳡鱼|长吻鮠|鲭鱼|真鲷|黄尾鰤|蓝鳍金枪鱼|石斑鱼|飞鱼|幽蓝灯笼鱼|星潮旗鱼	鯽魚|鯉魚|草魚|青魚|鰱魚|鱅魚|團頭魴|白條|翹嘴鮊|馬口魚|寬鰭鱲|彩石鮒|黃顙魚|鯰魚|烏鱧|鱖魚|大口黑鱸|羅非魚|紅鯽|麥穗魚|細鱗鯝|泥鰍|黃鱔|鰻鱺|虹鱒|褐鱒|白斑狗魚|河鱸|丁鱥|鏡鯉|月華錦鯉|霧嵐龍鱸|流霞金鱒|星瀾魟鯉|香魚|溪紅點鮭|柳根魚|長春鯿|鱤魚|長吻鮠|鯖魚|真鯛|黃尾鰤|藍鰭鮪魚|石斑魚|飛魚|幽藍燈籠魚|星潮旗魚	Crucian Carp|Common Carp|Grass Carp|Black Carp|Silver Carp|Bighead Carp|Wuchang Bream|Sharpbelly|Topmouth Culter|Chinese Hooksnout|Pale Chub|Rosy Bitterling|Yellow Catfish|Catfish|Northern Snakehead|Mandarin Fish|Largemouth Bass|Tilapia|Red Crucian Carp|Topmouth Gudgeon|Smallscale Yellowfin|Pond Loach|Asian Swamp Eel|Freshwater Eel|Rainbow Trout|Brown Trout|Northern Pike|European Perch|Tench|Mirror Carp|Moonlit Koi|Mistveil Bass|Sunset Gold Trout|Starwake Koi|Ayu|Brook Trout|Minnow|White Amur Bream|Yellowcheek|Longsnout Catfish|Mackerel|Red Sea Bream|Yellowtail|Bluefin Tuna|Grouper|Flying Fish|Azure Lanternfish|Star Tide Sailfish
 waters	各地湖泊|温水湖|冷水湖|暖水湖	各地湖泊|溫水湖|冷水湖|暖水湖	All lakes|Temperate lake|Cold lake|Warm lake
 periods	清晨|白天|傍晚|夜间	清晨|白天|傍晚|夜間	Dawn|Day|Dusk|Night
-baits	面团|嫩玉米|雾化饵|小鱼虾|螺肉|红虫	麵糰|嫩玉米|霧化餌|小魚蝦|螺肉|紅蟲	Dough|Sweetcorn|Groundbait|Fish & shrimp|Snail meat|Bloodworms
-lures	通用基础饵|偏爱谷物和水草的鱼|滤食性鱼类|追逐小鱼的猎手|底层大鱼|溪流鱼与夜行鱼	通用基礎餌|偏愛穀物和水草的魚|濾食性魚類|追逐小魚的獵手|底層大魚|溪流魚與夜行魚	All-purpose bait|Plant and grain eaters|Filter feeders|Small-fish predators|Large bottom feeders|Stream and night feeders
-tools	碳素长竿|静音线轮|探鱼浮漂|青竹支杆|藤编鱼篓|溪流竹竿|朝露飞轮|寻踪浮漂|磐石三脚架|深水鱼护|赤焰路亚竿|月影鼓轮|节气浮漂|夜光双叉架|细网鱼护	碳纖長竿|靜音捲線器|探魚浮標|青竹支架|藤編魚簍|溪流竹竿|朝露飛輪|尋蹤浮標|磐石三腳架|深水魚護|赤焰路亞竿|月影鼓輪|節氣浮標|夜光雙叉架|細網魚護	Carbon rod|Quiet reel|Fish finder float|Bamboo rest|Willow creel|Brook rod|Twilight reel|Scout float|Rock tripod|Deep keepnet|Ember rod|Moon drum|Season float|Glow fork|Fine keepnet
+baits	面团|嫩玉米|雾化饵|小鱼虾|螺肉|红虫|蚯蚓	麵糰|嫩玉米|霧化餌|小魚蝦|螺肉|紅蟲|蚯蚓	Dough|Sweetcorn|Groundbait|Fish & shrimp|Snail meat|Bloodworms|Earthworms
+lures	通用基础饵|偏爱谷物和水草的鱼|滤食性鱼类|追逐小鱼的猎手|底层大鱼|溪流鱼与夜行鱼|万能饵 · 10 分钟后少等 5%	通用基礎餌|偏愛穀物和水草的魚|濾食性魚類|追逐小魚的獵手|底層大魚|溪流魚與夜行魚|萬用餌 · 10 分鐘後少等 5%	All-purpose bait|Plant and grain eaters|Filter feeders|Small-fish predators|Large bottom feeders|Stream and night feeders|All waters · −5% after 10 min
+tools	碳素矶竿|静音线轮|探鱼浮漂|青竹支杆|林野钓箱|溪流矶竿|朝露线轮|寻踪浮漂|磐石三脚架|冰川保温箱|赤焰矶竿|月影线轮|节气浮漂|夜光双叉架|赤锋竞技箱	碳纖磯竿|靜音捲線器|探魚浮標|青竹支架|林野釣箱|溪流磯竿|朝露捲線器|尋蹤浮標|磐石三腳架|冰川保溫箱|赤焰磯竿|月影捲線器|節氣浮標|夜光雙叉架|赤鋒競技箱	Carbon sea rod|Quiet reel|Fish finder float|Bamboo rest|Trail box|Brook sea rod|Twilight reel|Scout float|Rock tripod|Glacier cooler|Ember sea rod|Moon reel|Season float|Glow fork|Sprint box
+tools.inland	碳素手竿|静音线组盘|探鱼浮漂|青竹支杆|林野钓箱|溪流竹竿|朝露线组盘|寻踪浮漂|磐石三脚架|冰川保温箱|赤焰手竿|月影线组盘|节气浮漂|夜光双叉架|赤锋竞技箱	碳纖手竿|靜音線組盤|探魚浮標|青竹支架|林野釣箱|溪流竹竿|朝露線組盤|尋蹤浮標|磐石三腳架|冰川保溫箱|赤焰手竿|月影線組盤|節氣浮標|夜光雙叉架|赤鋒競技箱	Carbon pole|Quiet winder|Fish finder float|Bamboo rest|Trail box|Brook pole|Twilight winder|Scout float|Rock tripod|Glacier cooler|Ember pole|Moon winder|Season float|Glow fork|Sprint box
 effects	大型鱼种咬钩权重 +60%|下一竿起，平均等待更短|稀有隐藏鱼咬钩权重翻倍|全天鱼重 +5%，不超鱼种上限|所有渔获售价 +8%|小型鱼种咬钩权重 +80%|晨昏抛竿，等待时间缩短|未收集的普通鱼权重 +80%|雨雪天鱼重 +15%，不超上限|单条 ≥ 2 kg，售价 +15%|偏好当前鱼饵的鱼权重 +50%|夜间抛竿，等待时间缩短|当季鱼种咬钩权重 +70%|夜间鱼重 +12%，不超上限|单条 < 1 kg，售价 +20%	大型魚種上鉤權重 +60%|下一竿起，平均等待更短|稀有隱藏魚上鉤權重加倍|全天魚重 +5%，不超魚種上限|所有漁獲售價 +8%|小型魚種上鉤權重 +80%|晨昏拋竿，等待時間縮短|未收集的普通魚權重 +80%|雨雪天魚重 +15%，不超上限|單尾 ≥ 2 kg，售價 +15%|偏好目前魚餌的魚權重 +50%|夜間拋竿，等待時間縮短|當季魚種上鉤權重 +70%|夜間魚重 +12%，不超上限|單尾 < 1 kg，售價 +20%	+60% draw weight for large species|Shorter waits from the next cast|Doubles rare fish draw weight|+5% mass up to the species limit|All catches sell for 8% more|+80% draw weight for small species|Faster bites on dawn and dusk casts|+80% draw weight for missing common fish|+15% mass in rain or snow, up to the limit|+15% value for fish of 2 kg or more|+50% draw weight for fish that prefer this bait|Faster bites on night casts|+70% draw weight for in-season fish|+12% mass at night, up to the limit|+20% value for fish under 1 kg
 water.sample	本地示意	本機示意	Sample lake
 log.cast	已用免费面团抛竿，关掉窗口也能等鱼。	已用免費麵糰拋竿，關閉視窗也能等魚。	Line cast with dough. You can close the dock.
@@ -140,11 +160,11 @@ log.escape	鱼已逃走。已换回免费面团，重新抛竿。	魚已逃走�
 log.bite	浮漂有动静，快提竿！	浮標有動靜，快提竿！	The float dipped. Reel in!
 log.hidden	发现隐藏鱼	發現隱藏魚	Secret fish
 log.first	图鉴点亮	圖鑑已解鎖	New species
-log.catch	成功入篓	已放入魚簍	Caught
+log.catch	鱼获已收好	已收好漁獲	Caught
 error.read	存档读取失败，已停止写入以保护原文件	存檔讀取失敗，已停止寫入以保護原檔案	Cannot read your save. Saving is paused to protect your data.
 error.write	进度暂未写入磁盘，稍后自动重试	進度尚未寫入磁碟，稍後會自動重試	Progress not saved yet. Four Seasons Fishing will retry.
 fish.title	四时闲钓 · 湖畔垂钓	四時閒釣 · 湖畔垂釣	Four Seasons Fishing · Lakeside fishing
-fish.tabs	钓台|鱼类图鉴|鱼篓|商店	釣台|魚類圖鑑|魚簍|商店	Dock|Fish guide|Basket|Shop
+fish.tabs	钓台|鱼类图鉴|鱼获|商店	釣台|魚類圖鑑|漁獲|商店	Dock|Fish guide|Catches|Shop
 fish.prev	上一页	上一頁	Prev
 fish.next	下一页	下一頁	Next
 fish.reelKey	提竿  {0}  ·  空格	提竿  {0}  ·  空白鍵	Reel in  {0}  ·  Space
@@ -167,7 +187,7 @@ fish.alertOn	点击右上角倒计时即可提竿	按右上角的倒數卡片即
 fish.alertOff	倒计时已关闭，仍可查看浮漂和托盘	倒數已關閉，仍可查看浮標和系統匣	Alerts off. Watch the float or tray.
 fish.shortcut	咬钩时单击托盘图标，或在此按空格。	上鉤時按一下系統匣圖示，或按空白鍵。	Click the tray icon or press Space here.
 fish.log	垂钓记录	垂釣紀錄	Fishing log
-fish.toBasket	查看鱼篓   {0} 尾	查看魚簍   {0} 尾	View basket  ({0})
+fish.toBasket	查看鱼获   {0} 尾	查看漁獲   {0} 尾	Catches  ({0})
 guide.all	已解锁水域	已解鎖水域	All unlocked
 guide.current	{0} · 当前	{0} · 目前	{0} · Here
 guide.progress	已收录 {0} 种  /  可见 {1} 种	已收錄 {0} 種  /  可見 {1} 種	{0} found  /  {1} visible species
@@ -179,7 +199,7 @@ guide.unknown	未发现	未發現	Undiscovered
 guide.clue	发现线索   ·   {0}	探索線索   ·   {0}	Clue   ·   {0}
 catch.switch	收鱼动画	收魚動畫	Catch animation
 catch.skip	点击或按 Esc 跳过	點擊或按 Esc 跳過	Click or press Esc to skip
-catch.landed	成功入篓	成功入簍	Landed
+catch.landed	鱼获已收好	已收好漁獲	Landed
 catch.preview	预览收鱼动画	預覽收魚動畫	Preview catch animation
 guide.myth	神话	神話	Mythic
 guide.stars	同一竿遇见三颗金色许愿流星，任何鱼饵均可。	同一竿遇見三顆金色許願流星，任何魚餌皆可。	See three golden wishing stars in one cast. Any bait works.
@@ -188,7 +208,7 @@ guide.secret	珍藏	珍藏	Rare
 guide.best	{0}     /     {1} 尾     /     最重 {2}	{0}     /     {1} 尾     /     最重 {2}	{0}     /     Caught  {1}     /     Best  {2}
 guide.hint	偏好     {0}	偏好     {0}	Prefers   {0}
 basket.count	{0} 尾   ·   可售 {1} 湖币    ·    售出后保留图鉴和纪录	{0} 尾   ·   可售 {1} 湖幣    ·    售出後保留圖鑑和紀錄	{0} fish   ·   Value  {1} coins   ·   Selling keeps your records
-basket.empty	鱼篓还是空的	魚簍還是空的	Your basket is empty
+basket.empty	还没有鱼获	還沒有漁獲	No catches yet
 basket.help	上鱼时，单击托盘图标或在面板按空格提竿。	上鉤時，按一下系統匣圖示或在面板按空白鍵提竿。	When a fish bites, click the tray icon or press Space in this panel.
 basket.back	回到钓台	回到釣台	Back to dock
 basket.time	{0}  捕获	{0}  捕獲	Caught  {0}
@@ -196,7 +216,9 @@ basket.confirm	确认售出	確認售出	Confirm sale
 basket.sell	卖出  +{0}	賣出  +{0}	Sell  +{0}
 basket.sold	已售出 {0}，获得 {1} 湖币	已售出 {0}，獲得 {1} 湖幣	Sold {0} for {1} coins
 shop.title	湖畔商店	湖畔商店	Tackle shop
-shop.hint	用卖鱼赚来的湖币购买补给和装备。	用賣魚賺來的湖幣購買補給和裝備。	Spend coins from your catches on bait and gear.
+shop.inland	手竿|线组盘|浮漂|支撑杆|钓箱	手竿|線組盤|浮標|支架|釣箱	Poles|Winders|Floats|Rests|Boxes
+shop.fresh	淡水用手竿和线组盘，去海边自动换成矶竿和线轮。装备和加成通用。	淡水用手竿和線組盤，到海邊自動換成磯竿和捲線器。裝備和加成共用。	Poles and winders switch to sea rods and reels at the coast. Bonuses carry over.
+shop.sea	海边用矶竿和线轮，回淡水自动换成手竿和线组盘。装备和加成通用。	海邊用磯竿和捲線器，回淡水自動換成手竿和線組盤。裝備和加成共用。	Sea rods and reels switch to poles and winders inland. Bonuses carry over.
 shop.bait	鱼饵补给	魚餌補給	Bait
 shop.pack	每包 5 份	每包 5 份	5 per pack
 shop.price	{0} 湖币 / 包	{0} 湖幣 / 包	{0} coins / pack
@@ -214,14 +236,14 @@ shop.wear	装备	裝備	Equip
 shop.removed	已卸下{0}	已卸下{0}	Removed {0}
 shop.equip	已装备{0}	已裝備{0}	Equipped {0}
 shop.stack	同类只装备一件，免费换装，不扣饵。	同類只裝備一件，免費換裝，不扣餌。	One per slot. Free swaps use no bait.
-shop.slots	鱼竿|线轮|浮漂|支撑杆|鱼护	釣竿|捲線器|浮標|支架|魚護	Rods|Reels|Floats|Rests|Nets
+shop.slots	鱼竿|线轮|浮漂|支撑杆|钓箱	釣竿|捲線器|浮標|支架|釣箱	Rods|Reels|Floats|Rests|Boxes
 tray.wallpaper	动态壁纸	動態桌布	Live wallpaper
 share.action	分享	分享	Share
 share.latest	分享本次鱼获	分享本次漁獲	Share catch
 share.title	鱼获分享	漁獲分享	Share catch
 share.copy	复制图片	複製圖片	Copy image
 share.save	另存为 PNG	另存為 PNG	Save as PNG
-share.back	返回鱼篓	返回魚簍	Back to basket
+share.back	返回鱼获	返回漁獲	Back to catches
 share.hint	图片只在本机生成，不含城市和定位信息。	圖片只在本機產生，不含城市與定位資訊。	Created on this device. City and location data are omitted.
 share.copied	已复制图片，可以粘贴到聊天窗口了	已複製圖片，可以貼到聊天視窗了	Image copied. Paste it into your chat.
 share.saved	分享卡已保存	分享卡已儲存	Catch card saved

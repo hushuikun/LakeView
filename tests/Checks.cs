@@ -74,11 +74,13 @@ internal static class Checks
         }
     }
 
-    static PointF FloatCenter(Bitmap frame)
+    static PointF FloatCenter(Bitmap frame,Sky sky)
     {
         int count=0, sumX=0, sumY=0;
-        for(int y=585; y<614; y++)
-        for(int x=926; x<950; x++)
+        var target=Motion.Bobber(sky,0);
+        int cx=(int)(target.X*frame.Width/1920), cy=(int)(target.Y*frame.Height/1080);
+        for(int y=cy-19; y<cy+4; y++)
+        for(int x=cx-12; x<cx+12; x++)
         {
             Color c=frame.GetPixel(x,y);
             if(c.R<=c.B+60 || c.R<=c.G+60) continue;
@@ -86,6 +88,53 @@ internal static class Checks
         }
         Check(count>=5, "red float on open water");
         return new PointF((float)sumX/count,(float)sumY/count);
+    }
+
+    static void CheckRigs(bool accelerated)
+    {
+        var motion=new Motion(17){ Enabled=false };
+        var instant=DateTimeOffset.Parse("2026-06-21T09:30:00+08:00");
+        var weather=new WeatherReading {weather_code=0,cloud_cover=9};
+        var lake=new Sky(instant,city,weather);
+        var sea=new Sky(instant,city,weather,water:WaterScene.Sea);
+        using(var first=GearFrame(motion,lake,accelerated))
+        using(var coast=GearFrame(motion,sea,accelerated))
+        {
+            Check(motion.SpriteRow(lake)==0 && motion.SpriteRow(sea)==4,"sea float strip");
+            Check(Motion.Bobber(sea,0).Y<Motion.Bobber(lake,0).Y-30,"longer sea cast");
+            FloatCenter(coast,sea);
+            for(int row=0;row<3;row++)
+            {
+                motion.Gear=1<<(row*Tackle.Slots+Tackle.Reel);
+                using(var inland=GearFrame(motion,lake,accelerated))
+                using(var marine=GearFrame(motion,sea,accelerated))
+                {
+                    var reel=new Rectangle(1320,775,102,64);
+                    Changed(coast,marine,reel,300,"moving sea reel "+row);
+                    Changed(first,inland,new Rectangle(1303,815,85,55),300,"fixed freshwater winder "+row);
+                    for(int x=1320;x<1410;x+=2)
+                    for(int y=775;y<813;y+=2)
+                        Check(inland.GetPixel(x,y)==first.GetPixel(x,y),"no spinning reel on pole");
+                }
+            }
+            motion.Gear=0;
+            motion.CastAge=.52;
+            using(var raised=GearFrame(motion,sea,accelerated))
+            {
+                Changed(coast,raised,new Rectangle(1320,775,102,64),700,"sea reel lifts");
+                Check(raised.GetPixel(1540,776)==coast.GetPixel(1540,776),"seat stays still");
+            }
+            motion.CastAge=Motion.Impact;
+            Check(motion.FloatPose(sea,.5).Foot==Motion.Bobber(sea,.5),"sea cast target");
+            motion.CastAge=-1;
+            using(var restored=GearFrame(motion,lake,accelerated))
+            {
+                for(int y=570;y<900;y+=7)
+                for(int x=860;x<1600;x+=7)
+                    Check(first.GetPixel(x,y)==restored.GetPixel(x,y),"sea to lake, no stale kit");
+            }
+        }
+        Console.WriteLine("PASS: seat, pole, winder, sea rod, reel and water transitions GPU="+accelerated);
     }
 
     static void CheckTackle(Sky sky)
@@ -106,6 +155,7 @@ internal static class Checks
         foreach(bool accelerated in new[]{false,true})
         {
             if(accelerated && gpu==null) continue;
+            CheckRigs(accelerated);
             foreach(var style in FloatStyle.All)
             {
                 motion.FloatIndex=Array.IndexOf(FloatStyle.All,style);
@@ -115,14 +165,14 @@ internal static class Checks
                     if(!accelerated)
                         using(var g=Graphics.FromImage(frame)) motion.Draw(g,frame.Size,sky,.5);
                     int match=0;
-                    for(int y=585;y<614;y++)
-                    for(int x=926;x<950;x++)
+                    for(int y=580;y<605;y++)
+                    for(int x=882;x<908;x++)
                     {
                         var c=frame.GetPixel(x,y);
                         if(c.A>180 && Math.Abs(c.R-style.Paint.R)+Math.Abs(c.G-style.Paint.G)+Math.Abs(c.B-style.Paint.B)<70)
                             match++;
                     }
-                    using(var crop=frame.Clone(new Rectangle(920,580,42,40),PixelFormat.Format32bppArgb))
+                    using(var crop=frame.Clone(new Rectangle(874,571,42,40),PixelFormat.Format32bppArgb))
                         crop.Save("dist/float-"+accelerated+"-"+motion.FloatIndex+".png",ImageFormat.Png);
                     Check(match>=3,"visible "+style.Paint+" GPU="+accelerated+" pixels="+match);
                 }
@@ -135,56 +185,66 @@ internal static class Checks
                     motion.Gear=part;
                     using(var variant=GearFrame(motion,sky,accelerated))
                     {
-                        if((part&1)!=0) Changed(original,variant,new Rectangle(1440,818,122,80),150,"rod");
-                        if((part&2)!=0) Changed(original,variant,new Rectangle(1320,754,97,99),300,"reel");
-                        if((part&4)!=0) Changed(original,variant,new Rectangle(928,587,20,16),3,"sensor");
+                        if((part&1)!=0) Changed(original,variant,new Rectangle(1360,762,140,67),150,"rod");
+                        if((part&2)!=0) Changed(original,variant,new Rectangle(1303,815,85,55),300,"winder");
+                        if((part&4)!=0) Changed(original,variant,new Rectangle(884,580,24,25),3,"sensor");
                     }
                 }
                 motion.Gear=0;
-                for(int i=1;i<6;i++)
+                for(int i=1;i<Fish.Baits.Length;i++)
                 {
                     motion.Bait=i;
                     using(var variant=GearFrame(motion,sky,accelerated))
-                        Changed(original,variant,new Rectangle(1238,844,80,50),35,"dish "+i);
+                        Changed(original,variant,new Rectangle(1221,819,81,51),35,"dish "+i);
                 }
                 motion.Bait=0;
                 using(var reset=GearFrame(motion,sky,accelerated))
-                    Check(reset.GetPixel(1365,790)==original.GetPixel(1365,790),"restore original reel");
+                    Check(reset.GetPixel(1345,835)==original.GetPixel(1345,835),"restore original winder");
                 for(int row=0;row<3;row++)
                 {
                     motion.Gear=31<<(row*Tackle.Slots);
                     using(var variant=GearFrame(motion,sky,accelerated))
-                    using(var crop=variant.Clone(new Rectangle(900,498,700,402),PixelFormat.Format32bppArgb))
+                    using(var crop=variant.Clone(new Rectangle(850,498,750,402),PixelFormat.Format32bppArgb))
                     {
                         crop.Save("dist/set-"+row+"-"+accelerated+".png",ImageFormat.Png);
-                        Changed(original,variant,new Rectangle(1440,818,122,80),150,"rod "+row);
-                        Changed(original,variant,new Rectangle(1320,754,97,99),300,"reel "+row);
-                        Changed(original,variant,new Rectangle(928,587,20,16),3,"probe "+row);
-                        Changed(original,variant,new Rectangle(1160,687,126,150),450,"rest "+row);
-                        Changed(original,variant,new Rectangle(1450,680,150,150),2000,"net "+row);
+                        Changed(original,variant,new Rectangle(1360,762,140,67),150,"rod "+row);
+                        Changed(original,variant,new Rectangle(1303,815,85,55),300,"winder "+row);
+                        Changed(original,variant,new Rectangle(884,580,24,25),3,"probe "+row);
+                        Changed(original,variant,new Rectangle(1140,670,170,121),450,"rest "+row);
+                        Changed(original,variant,new Rectangle(1410,580,190,310),3500,"box "+row);
+                    }
+                    motion.Gear=1<<(Tackle.Box+row*Tackle.Slots);
+                    using(var box=GearFrame(motion,sky,accelerated))
+                    {
+                        Changed(original,box,new Rectangle(1410,580,190,310),3500,"box alone "+row);
+                        for(int y=680;y<847;y+=4)
+                        for(int x=970;x<1121;x+=4)
+                            Check(original.GetPixel(x,y)==box.GetPixel(x,y),"clear bank");
                     }
                 }
                 motion.Gear=(1<<0)|(1<<11)|(1<<7)|(1<<8)|(1<<4);
                 motion.Bait=3; motion.FloatIndex=3;
                 using(var mixed=GearFrame(motion,sky,accelerated))
-                using(var crop=mixed.Clone(new Rectangle(900,498,700,402),PixelFormat.Format32bppArgb))
+                using(var crop=mixed.Clone(new Rectangle(850,498,750,402),PixelFormat.Format32bppArgb))
                 {
                     crop.Save("dist/mixed-set-"+accelerated+".png",ImageFormat.Png);
                     Check(motion.FloatRow==2,"probe independent of style");
                     motion.Gear^=1<<7;
                     using(var bareProbe=GearFrame(motion,sky,accelerated))
                     {
-                        Changed(mixed,bareProbe,new Rectangle(928,587,20,16),3,"swap probe");
+                        Changed(mixed,bareProbe,new Rectangle(884,580,24,25),3,"swap probe");
                         Check(mixed.GetPixel(1380,790)==bareProbe.GetPixel(1380,790),"probe keeps other layers");
                     }
                 }
                 motion.Gear=7; motion.Bait=3; motion.FloatIndex=3;
                 using(var variant=GearFrame(motion,sky,accelerated))
-                using(var crop=variant.Clone(new Rectangle(900,498,700,402),PixelFormat.Format32bppArgb))
+                using(var crop=variant.Clone(new Rectangle(850,498,750,402),PixelFormat.Format32bppArgb))
                     crop.Save("dist/gear-bank-"+accelerated+".png",ImageFormat.Png);
                 motion.Gear=0; motion.Bait=0; motion.FloatIndex=0;
+                using(var reset=GearFrame(motion,sky,accelerated))
+                    Check(original.GetPixel(1500,790)==reset.GetPixel(1500,790),"original box restored");
             }
-            Console.WriteLine("PASS: distinct floats, probes, rods, reels, rests, nets, mixed sets and bait dishes GPU="+accelerated);
+            Console.WriteLine("PASS: distinct floats, probes, rods, reels, rests, boxes, mixed sets and bait dishes GPU="+accelerated);
         }
     }
 
@@ -213,33 +273,62 @@ internal static class Checks
         Check(changed>=minimum,label+" changed pixels "+changed);
     }
 
+    static void CheckCasting(Sky sky)
+    {
+        var motion=new Motion(17) {Enabled=false,LineOut=false};
+        foreach(bool accelerated in new[]{false,true})
+        {
+            if(accelerated && gpu==null) continue;
+            motion.LineOut=false;
+            motion.CastAge=-1;
+            using(var ready=GearFrame(motion,sky,accelerated))
+            {
+                motion.LineOut=true;
+                motion.CastAge=.52;
+                var raised=motion.FloatPose(sky,.5);
+                Check(raised.RodEnd.Y<450 && raised.Foot.Y>raised.RodEnd.Y,"line below raised tip");
+                using(var up=GearFrame(motion,sky,accelerated))
+                {
+                    Changed(ready,up,new Rectangle(1150,260,280,320),160,"pole lifts");
+                    Check(ready.GetPixel(1214,803)==up.GetPixel(1214,803),"bank support stays planted");
+                }
+                motion.CastAge=Motion.Impact;
+                var impact=motion.FloatPose(sky,.5);
+                Check(impact.Foot==Motion.Bobber(sky,.5) && impact.Wake==0,"float lands on target");
+                motion.CastAge=Motion.Impact+.09;
+                Check(motion.FloatPose(sky,.5).Depth>8,"brief dip");
+                motion.CastAge=Motion.CastDuration;
+                var still=motion.FloatPose(sky,.5);
+                Check(!motion.Casting && still.RodEnd==Motion.Tip && still.Wake<0,"clean handoff to drifting float");
+                using(var settled=GearFrame(motion,sky,accelerated))
+                    Changed(ready,settled,new Rectangle(882,578,28,32),6,"idle hides float");
+            }
+        }
+        Console.WriteLine("PASS: cast, support, float impact, idle and recovery");
+    }
+
     static void CheckFishing(Sky sky)
     {
+        CheckCasting(sky);
         Motion idle=new Motion(17) { Enabled=false };
         PointF first;
         gpu.Draw(sky,idle,.5,.5*sky.Wind);
         using(var frame=gpu.Snapshot())
         {
-            first=FloatCenter(frame);
-            // Probe the visible slice of the full-size creel near the right edge.
-            var wicker=frame.GetPixel(1557,797);
-            Check(wicker.R>wicker.B+24, "wicker creel on right bank");
-            int brass=0;
-            for(int y=775; y<835; y++)
-            for(int x=1320; x<1415; x++)
+            first=FloatCenter(frame,sky);
+            using(var bare=GearFrame(new Motion(17){Fishing=false,Enabled=false},sky,true))
             {
-                var color=frame.GetPixel(x,y);
-                if(color.R-color.B>64 && color.R>145) brass++;
+                Changed(bare,frame,new Rectangle(1450,705,150,82),7000,"seat box shell");
+                Changed(bare,frame,new Rectangle(1303,815,85,48),900,"winder on bank");
             }
-            Check(brass>40,"foreground spool visible above taskbar");
         }
         gpu.Draw(sky,idle,1.94,1.94*sky.Wind);
         using(var frame=gpu.Snapshot())
         {
-            var second=FloatCenter(frame);
+            var second=FloatCenter(frame,sky);
             float scale=frame.Width/1920f;
-            Check(first.X<(Motion.Tip.X-60)*scale && first.Y>Motion.Tip.Y*scale &&
-                  second.Y<780*scale, "float beyond the shallows");
+            Check(first.X<(Motion.Tip.X-60)*scale && first.Y<(Motion.Tip.Y-24)*scale &&
+                  second.Y<721*scale, "float beyond the shallows");
             Check(first.Y>second.Y+.5, "float bobs with wildlife disabled");
             Console.WriteLine("Float: {0} -> {1}",first,second);
         }
@@ -534,8 +623,74 @@ internal static class Checks
         Console.WriteLine("PASS: per-display coverage, Terminal, focus, monitor edges and fullscreen");
     }
 
+    static void CastPreview(bool allWaters)
+    {
+        var size=new Size(1920,1080);
+        var instant=DateTimeOffset.Parse("2026-06-21T09:30:00+08:00");
+        var motion=new Motion(52){Enabled=false};
+        var waters=allWaters ? (WaterScene[])Enum.GetValues(typeof(WaterScene)) : new[]{WaterScene.Lake};
+        using(var canvas=new Form())
+        using(var renderer=new GpuScene(canvas.Handle,size,true))
+        foreach(var water in waters)
+        using(var bank=allWaters ? null : new Bitmap(size.Width,size.Height))
+        {
+            var day=new Sky(instant,city,new WeatherReading {weather_code=0,cloud_cover=9},water:water);
+            string folder=allWaters ? "dist/rigs/"+water : "dist/casts";
+            if(bank!=null)
+                using(var g=Graphics.FromImage(bank)) Landscape.Draw(g,size,day);
+            Directory.CreateDirectory(folder);
+            for(int i=0;i<102;i++)
+            {
+                double t=i/30.0;
+                motion.Gear=0;
+                motion.LineOut=i>=6;
+                motion.CastAge=(i-6)/30.0;
+                renderer.Draw(day,motion,t,t*day.Wind);
+                var rect=new Rectangle(960,300,960,780);
+                using(var frame=renderer.Snapshot())
+                using(var crop=frame.Clone(rect,PixelFormat.Format24bppRgb))
+                {
+                    crop.Save(folder+"/"+i.ToString("000")+".png");
+                    if(i==101) frame.Save(folder+"/full.png");
+                }
+                if(bank!=null && i%4==0)
+                using(var frame=new Bitmap(bank))
+                {
+                    using(var g=Graphics.FromImage(frame)) motion.Draw(g,size,day,t);
+                    using(var crop=frame.Clone(rect,PixelFormat.Format24bppRgb))
+                        crop.Save(folder+"/gdi-"+i.ToString("000")+".png");
+                }
+            }
+            if(!allWaters) continue;
+            for(int i=0;i<3;i++)
+            {
+                motion.Gear=31<<(i*Tackle.Slots);
+                motion.FloatIndex=i+1; motion.Bait=Fish.Earthworm;
+                renderer.Draw(day,motion,1,day.Wind);
+                using(var frame=renderer.Snapshot())
+                using(var crop=frame.Clone(new Rectangle(960,600,960,480),PixelFormat.Format24bppRgb))
+                    crop.Save(folder+"/set-"+i+".png");
+            }
+            motion.FloatIndex=0; motion.Bait=0;
+        }
+    }
+
     internal static int Run(string[] args)
     {
+        if(args.Contains("--rig-preview")) { CastPreview(true); return 0; }
+        if(args.Contains("--cast-preview")) { CastPreview(false); return 0; }
+        if(args.Contains("--gear"))
+        {
+            using(var canvas=new Form())
+            using(gpu=new GpuScene(canvas.Handle,new Size(1600,900),true))
+            {
+                var sky=new Sky(DateTimeOffset.Parse("2026-06-21T09:30:00+08:00"),city,new WeatherReading {weather_code=0,cloud_cover=9});
+                CheckTackle(sky);
+                CheckFishing(sky);
+                CheckWaters();
+            }
+            return 0;
+        }
         if(args.Contains("--store-media")) return StoreCapture.Run(args);
         if(args.Contains("--soak-seconds")) return SoakTests.Run(args);
         if(args.Contains("--balance")) return FishingTests.Balance();
@@ -545,6 +700,7 @@ internal static class Checks
         if (args.Contains("--reel")) { Reel(); return 0; }
         // Creating the guide form installs a WinForms context. The console suite has no message pump.
         System.Windows.Forms.WindowsFormsSynchronizationContext.AutoInstall=false;
+        if(!args.Contains("--gpu")) CheckCasting(new Sky(DateTimeOffset.Parse("2026-06-21T09:30:00+08:00"),city,new WeatherReading {weather_code=0}));
         CheckGraphics();
         Wallpaper.CheckFishingOnly();
         CheckCoverage();
@@ -597,8 +753,62 @@ internal static class Checks
         }
     }
 
+    static void CheckDock()
+    {
+        string initial=Ui.Choice;
+        try
+        {
+            Ui.Select(null,"zh-CN");
+            var instant=DateTimeOffset.Parse("2026-06-21T09:30:00+08:00");
+            var motion=new Motion(52){Enabled=false,Bait=Fish.Earthworm};
+            var water=FishingWater.At(city,instant,SeasonChoice.Summer,null);
+            long now=FishingGame.Now;
+            var game=new FishingGame(null,new Random(22),water,now);
+            game.Data.LegacyStage=3;
+            game.Buy(Fish.Earthworm,false,now);
+            game.Equip(Fish.Earthworm,now);
+            using(var panel=new FishDialog(game,delegate{}))
+            using(var frame=new Bitmap(864,618))
+            using(var g=Graphics.FromImage(frame))
+            foreach(WaterScene map in Enum.GetValues(typeof(WaterScene)))
+            {
+                double daylight=0;
+                for(int i=0;i<4;i++)
+                {
+                    var at=instant.AddHours(i==1 ? 13 : 0);
+                    var season=i==3 ? SeasonChoice.Winter : SeasonChoice.Summer;
+                    var weather=new WeatherReading{weather_code=new[]{0,0,63,73}[i],cloud_cover=i<2?9:95};
+                    var scene=new Sky(at,city,weather,season,false,map);
+                    game.Water=FishingWater.At(city,at,season,weather,map);
+                    Bitmap banner=null;
+                    if(gpu==null) banner=View.OfflineBanner(scene);
+                    else
+                    {
+                        gpu.Draw(scene,motion,1,scene.Wind,banner:b=>banner=b);
+                        using(var original=gpu.Snapshot())
+                        using(var strip=original.Clone(Landscape.Horizon(original.Size),original.PixelFormat))
+                        using(var expected=new Bitmap(strip,808,182))
+                        for(int y=5;y<182;y+=16)
+                        for(int x=5;x<808;x+=16)
+                            Check(banner.GetPixel(x,y)==expected.GetPixel(x,y),"dock matches desktop frame");
+                    }
+                    Check(banner.Size==new Size(808,182) && game.Water.Scene==map,"dock dimensions and water");
+                    double light=Luma(banner,20,10,788,160);
+                    if(i==0) daylight=light;
+                    if(i==1) Check(daylight>light+15,"dock responds to night");
+                    panel.SetBanner(map,banner);
+                    panel.PaintFrame(g,frame.Size,now+180000);
+                    frame.Save("dist/dock-"+(gpu==null?"offline":"gpu")+"-"+map+"-"+i+".png",ImageFormat.Png);
+                }
+            }
+            Console.WriteLine("PASS: dock scenes, day/night, rain, snow, GPU="+(gpu!=null));
+        }
+        finally { Ui.Select(null,initial); }
+    }
+
     static void CheckWaters()
     {
+        CheckDock();
         var instant=DateTimeOffset.Parse("2026-06-21T08:05:00+08:00");
         string tag=gpu==null ? "software" : "gpu";
         var motion=new Motion(77);
@@ -629,7 +839,7 @@ internal static class Checks
                     {
                         if(gpu!=null)
                         {
-                            FloatCenter(image);
+                            FloatCenter(image,scene);
                             gpu.Draw(scene,motion,9,9*scene.Wind);
                             using(var later=gpu.Snapshot())
                             {

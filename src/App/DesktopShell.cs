@@ -9,6 +9,15 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("四时闲钓 · Four Seasons Fishing")]
 [assembly: System.Reflection.AssemblyProduct("四时闲钓 · Four Seasons Fishing")]
 
+[assembly: System.Reflection.AssemblyVersion(AppVersion.Number)]
+[assembly: System.Reflection.AssemblyFileVersion(AppVersion.Number + ".0")]
+[assembly: System.Reflection.AssemblyInformationalVersion(AppVersion.Number)]
+
+internal static class AppVersion
+{
+    internal const string Number = "0.6.0";
+}
+
 // Keep all three HWNDs. Explorer can replace the wallpaper or icon layer
 // without replacing Progman, including during a theme or display change.
 internal sealed class DesktopHost

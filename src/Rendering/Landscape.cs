@@ -91,6 +91,13 @@ internal static class Landscape
         }
     }
 
+    internal static Rectangle Horizon(Size size)
+    {
+        int w=Math.Min(size.Width,Math.Max(1,size.Height*2));
+        int h=Math.Max(1,(int)Math.Round(w*182.0/808));
+        return new Rectangle((size.Width-w)/2,(size.Height-h)/2,w,h);
+    }
+
     internal static void Draw(Graphics g, Size size, Sky scene, bool fishing=true, int rig=0)
     {
         WeatherReading weather = scene.Weather;
@@ -360,6 +367,16 @@ internal static class Landscape
 
     private static void Bank(Graphics g, Sky scene, double cover, bool fishing,int rig)
     {
+        using (var layer = TackleArt.Shore(scene.Water,fishing,rig))
+        using (var tint = new ImageAttributes())
+        {
+            tint.SetColorMatrix(BankTint(scene,cover));
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.DrawImage(layer, new Rectangle(0,210,1000,210),0,0,layer.Width,layer.Height,GraphicsUnit.Pixel,tint);
+        }
+    }
+    internal static ColorMatrix BankTint(Sky scene,double cover)
+    {
         float light = (float)(scene.Light * (1-.26*cover));
         float warmth = (float)(scene.Warmth*(1-cover));
         float snow = (float)scene.Snow;
@@ -370,16 +387,6 @@ internal static class Landscape
         color.Matrix40 = .10f*snow;
         color.Matrix41 = .12f*snow+.015f;
         color.Matrix42 = .15f*snow+.04f;
-        using (var layer = TackleArt.Shore(scene.Water,fishing,rig))
-        using (var tint = new ImageAttributes())
-        {
-            tint.SetColorMatrix(color);
-            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            // Motion redraws the flexible rod above the water, up to x=1400.
-            var saved=g.Save();
-            if (fishing) g.SetClip(RectangleF.FromLTRB(1200*1000f/1920,610*420f/1080,1400*1000f/1920,790*420f/1080), CombineMode.Exclude);
-            g.DrawImage(layer, new Rectangle(0,210,1000,210),0,0,layer.Width,layer.Height,GraphicsUnit.Pixel,tint);
-            g.Restore(saved);
-        }
+        return color;
     }
 }

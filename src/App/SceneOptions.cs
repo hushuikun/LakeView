@@ -10,11 +10,6 @@ internal sealed class SceneOptions
 {
     public WaterScene Water { get; set; }
     internal static string[] WaterNames { get { return Ui.Group("scene.waters"); } }
-    internal static string Shore(WaterScene water, bool fishing)
-    {
-        if(water==WaterScene.Sea) return fishing ? "sea-shore.png" : "sea-bare.png";
-        return fishing ? "shore.png" : "bare.png";
-    }
     internal static string Panorama(WaterScene water)
     {
         switch(water)

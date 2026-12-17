@@ -8,7 +8,7 @@ OUT=Path(__file__).resolve().parents[1]/"assets"
 rng=random.Random(208)
 S=4
 N=160
-atlas=Image.new("RGBA",(N*4,N*7))
+atlas=Image.new("RGBA",(N*4,N*9))
 def xy(points):
     return [(round(x*S),round(y*S)) for x,y in points]
 def start():
@@ -91,6 +91,28 @@ for x,y,p,q in [(53,65,38,1.3),(100,87,35,-.8),(59,105,27,.5),(88,50,26,3.7)]:
     for i in range(1,60,4):path("#961e2b",2,point(x,y,p-6,q+i*.08),point(x,y,p+6,q+i*.08))
     ring(*pts[0],8,8,"#631f22")
 stamp(5)
+# A single tapered, segmented earthworm with a pale saddle.
+start()
+spine=[]
+for pts in [((18,116),(12,22),(78,158),(91,96)),
+            ((91,96),(106,27),(27,86),(52,43)),
+            ((52,43),(73,9),(155,33),(134,89))]:
+    for j in range(90):
+        t=j/90
+        weights=((1-t)**3,3*t*(1-t)**2,3*t*t*(1-t),t**3)
+        spine.append(tuple(sum(w*p[k] for w,p in zip(weights,pts)) for k in [0,1]))
+for shrink,offset,base,band in [(1,0,"#6c3336","#723d34"),(.82,1,"#ce695c","#f0ac83"),(.38,3,"#fc9c89","#ffe1ad")]:
+    for i,(x,y) in enumerate(spine):
+        saddle=211<=i<229
+        r=(min(12,3+i*.19,6+(270-i)*.19)+(2 if saddle else 0))*shrink
+        ring(x-offset,y-offset,r,r,band if saddle else base)
+for i in range(8,len(spine)-4,5):
+    if 210<=i<=230:continue
+    x,y=spine[i]
+    dx,dy=spine[i+1][0]-x,spine[i+1][1]-y
+    scale=min(9,2+i*.19,5+(270-i)*.19)/(dx*dx+dy*dy)**.5
+    path("#9f4341",1.3,(x-dy*scale,y+dx*scale),(x+dy*scale,y-dx*scale))
+stamp(25)
 # Split graphite handle and guides.
 start()
 path("#162838",9,(12,145),(145,11))
@@ -179,14 +201,15 @@ for k in range(5):
 ring(80,100,15,15,"#ffc048","#973e30",3)
 ring(77,97,5,5,"#fff2ad")
 stamp(15)
-# Side profiles of the bamboo pole, tripod, glowing fork, creel and nets.
+# Side profiles of the bamboo pole, tripod, glowing fork, and seat boxes.
+seats=Image.open(OUT/'seats.png')
 # Use the actual shoreline pieces for the silhouettes.
 for model in (1,2,3):
     sheet=Image.open(OUT/f"rig-{model}.png")
     for slot in (3,4):
         start()
-        piece=sheet.crop((940,0,1140,300) if slot==3 else (720,0,940,360))
-        piece=piece.crop((0,0,piece.width,290 if slot==3 else 345))
+        left=(3+model)*400
+        piece=sheet.crop((940,0,1140,290)) if slot==3 else seats.crop((left,0,left+400,400))
         if slot==4:
             # Drop the soft ground shadow from the shop thumbnail.
             piece.putalpha(piece.getchannel("A").point(lambda a:0 if a<187 else a))
@@ -194,10 +217,11 @@ for model in (1,2,3):
         if slot==3:
             piece=piece.resize((round(piece.width*1.32),piece.height))
             if model==1:piece=piece.rotate(-32,expand=True,resample=Image.Resampling.BICUBIC)
-        w=round(piece.width/piece.height*142*S)
-        pic.alpha_composite(piece.resize((w,142*S),Image.Resampling.LANCZOS),((N*S-w)//2,8*S))
+        scale=142*S/max(piece.size)
+        w,h=round(piece.width*scale),round(piece.height*scale)
+        pic.alpha_composite(piece.resize((w,h),Image.Resampling.LANCZOS),((N*S-w)//2,(N*S-h)//2))
         stamp(9+slot-3 if model==1 else 16+slot-1+(model-2)*5)
-# Cork and bamboo with leather binding, and a split flame-wrapped grip.
+# Cork and bamboo with leather binding, and a crimson float rod with a continuous cork grip.
 for ember in (False,True):
     start()
     path("#38272a",10,(13,145),(146,12))
@@ -205,29 +229,62 @@ for ember in (False,True):
     for x in (85,111,135):
         ring(x+10,169-x,8,8,None,"#343f42",4)
         path("#eeac51" if ember else "#295d58",6,(x-5,153-x),(x+5,163-x))
-    for x0,x1 in ([(14,35),(49,73)] if ember else [(13,73)]):
+    for x0,x1 in [(13,73)]:
         path("#362638",23,(x0,158-x0),(x1,158-x1))
-        path("#4e3140" if ember else "#dfa551",18,(x0,158-x0),(x1,158-x1))
+        path("#b47641" if ember else "#dfa551",18,(x0,158-x0),(x1,158-x1))
         for x in range(x0+2,x1,5):
-            path("#ff6034" if ember else "#9b6128",3,(x-7,151-x),(x+7,165-x))
-        for x in (x0,x1):path("#ffae36" if ember else "#234337",6,(x-9,149-x),(x+9,167-x))
+            path("#93502f" if ember else "#9b6128",2,(x-7,151-x),(x+7,165-x))
+        for x in (x0,x1):path("#a42924" if ember else "#234337",6,(x-9,149-x),(x+9,167-x))
     stamp(20 if ember else 11)
-# Fly and drum reels.
-start()
-path("#544134",10,(34,15),(126,15),(90,36))
-for r,c in [(61,"#442f23"),(56,"#edb050"),(48,"#944728"),(41,"#253e3d")]:ring(79,86,r,r,c)
-for k in range(8):path("#edb050",6,(79,86),point(79,86,47,k*tau/8))
-ring(79,86,16,16,"#ffe1a0","#986034",4)
-ring(46,109,12,12,"#2e3438","#dec393",4)
-stamp(16)
-start()
-path("#243555",12,(43,16),(133,16),(97,56))
-for x in range(33,90):ring(x,83,21,46,"#333e67" if x%5 else "#818ec6")
-for r,c in [(50,"#223250"),(46,"#adb9dc"),(39,"#4c4e8a"),(28,"#797dc5"),(15,"#19213a")]:ring(90,83,r,r,c)
-path("#daebff",9,(49,124),(131,42))
-for x,y in [(49,124),(131,42)]:path("#242942",22,(x-10,y-9),(x+10,y+9))
-ring(90,83,10,10,"#f2c270")
-stamp(21)
+# Marine spinning reels and inland pole sets.
+for model,(dark,paint,trim) in enumerate([
+        ("#162839","#22ac9f","#96f3e1"),("#442f23","#c78738","#edb050"),("#392430","#b43e2c","#ffb855")]):
+    sheet=Image.open(OUT/f"rig-{model+1}.png")
+    if model>0:
+        start()
+        piece=sheet.crop((940,300,1140,480))
+        piece=piece.crop(piece.getbbox())
+        pic.alpha_composite(piece.resize((140*S,135*S),Image.Resampling.LANCZOS),(10*S,12*S))
+        stamp(16 if model==1 else 21)
+    start()
+    shape(dark,(7,140),(139,12),(145,18),(20,153))
+    path(paint,4,(14,140),(142,14))
+    path("#b6462d",4,(140,16),(146,9),(154,13))
+    for x in (80,107,131):
+        path(dark,7,(x-5,151-x),(x+5,161-x))
+        path(trim,3,(x-5,151-x),(x+5,161-x))
+    path(dark,23,(14,142),(66,90))
+    for x in range(14,67,4):
+        path(paint,2,(x-7,149-x),(x+7,163-x))
+    for x in (15,19,59,64):
+        path(trim,2,(x-8,148-x),(x+8,164-x))
+    stamp(26+2*model)
+    start()
+    accent=["#19afae","#e38f2f","#9170d0"][model]
+    for j in range(24):
+        c=accent if j in (1,2,3,20,21,22,23) else "#b8c8bc" if j%3 else "#45585c"
+        ring(80,97-j,70 if j<5 or j>18 else 66,38,c)
+    for r,c in [(68,accent),(60,"#182f39"),(54,"#39505a"),(42,"#172d33"),(23,accent),(17,"#172b33")]:
+        ring(80,73,r,r*.55,c)
+    for k in range(10-model*2):
+        a=tau*k/(10-model*2)
+        ring(80+34*cos(a),73+18*sin(a),5+model,3+model,accent)
+    path("#ffe4ab",3,(23,87),(135,60))
+    ring(37,84,5,4,"#ef872c")
+    path("#314144",8,(112,107),(126,132))
+    path("#ebb360",3,(112,107),(126,132))
+    stamp(27+2*model)
+for i,paint in enumerate(["#ff3711","#ffc436","#20ebcc","#ff6cab"]):
+    start()
+    ring(80,87,60,52,"#1a3342")
+    ring(80,82,58,51,paint)
+    if i==2:shape(paint,(80,9),(130,55),(30,55))
+    if i==3:
+        for x in (58,102):ring(x,42,23,24,paint)
+    ring(57,57,15,9,"#fff4d6")
+    path("#243741",13,(22,92),(65,100),(94,100),(137,92))
+    path("#fff2af",4,(22,89),(65,97),(94,97),(137,89))
+    stamp(32+i)
 # Twin locator and violet vane.
 start()
 stem(80,13,147,"#486a67",9)
@@ -247,14 +304,17 @@ blob(80,84,29,["#43346d","#8252af","#ceb1ed","#fff0ff"])
 stamp(22)
 atlas.save(OUT/"tackle.png")
 # Small enamel dish at the foot of the rod, with the selected bait.
-bowls=Image.new("RGBA",(6*96,60))
-for i in range(6):
+bowls=Image.new("RGBA",(7*96,60))
+for i,icon in enumerate([0,1,2,3,4,5,25]):
     start()
     ring(83,118,74,18,"#16171973")
     for y,w,c in [(100,57,"#1e2d32"),(94,64,"#5b7978"),(88,67,"#d6d1ae"),(84,68,"#2d4951"),(80,68,"#e0e2c5"),(80,61,"#29352d")]:
         ring(80,y,w,17,c)
-    food=atlas.crop((i%4*N,i//4*N,(i%4+1)*N,(i//4+1)*N))
-    for j,x in enumerate((26,68,49)):
-        pic.alpha_composite(food.resize((S*64,S*50)),(x*S,(36+j*5)*S))
+    food=atlas.crop((icon%4*N,icon//4*N,(icon%4+1)*N,(icon//4+1)*N))
+    if icon==25:
+        pic.alpha_composite(food.resize((S*132,S*70)),(14*S,27*S))
+    else:
+        for j,x in enumerate((26,68,49)):
+            pic.alpha_composite(food.resize((S*64,S*50)),(x*S,(36+j*5)*S))
     bowls.alpha_composite(pic.resize((96,96),Image.Resampling.LANCZOS).crop((0,22,96,82)),(i*96,0))
 bowls.save(OUT/"bait-dishes.png")

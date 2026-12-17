@@ -68,6 +68,7 @@ python -m pip install Pillow numpy
 python tools/icons.py
 python tools/shore.py
 python tools/shore.py --sea
+python tools/shore.py --seats
 python tools/shore.py --rig 0
 python tools/shore.py --rig 1
 python tools/shore.py --rig 2
@@ -80,7 +81,7 @@ python tools/fish-art.py
 
 鱼类插画可单独用 `python tools/fish-art.py --plates-only` 生成，不需先制作晴天横幅。
 
-`shore.py` 同时绘制带钓具和不带钓具的岸边，`--sea` 单独生成海岸版本。`--rig` 后的 0 至 3 分别生成默认款与三组可独立组合的竿、轮、支撑杆、鱼护图层。先生成四张图再运行 `tackle.py`。`tackle.py` 生成商店图集和饵碟，第四行是桌面共用的浮漂。图集每格 160 像素，桌面渲染将四款浮漂及其探头版本缩成 128 × 128 贴图，放在岸边纹理下方。`waters.py` 生成江、河、海的远景。每幅图为 2048 × 1152 像素，末行红色通道记录各列水线相对第 611 行的偏移，供 OpenGL 和软件渲染计算倒影。
+`shore.py` 同时生成不带装备的岸边，`--sea` 生成海岸，`--seats` 先按 WaterScene 顺序生成四款默认座钓箱，再生成三款商店钓箱。`--rig` 后的 0 至 3 分别生成默认款和三组独立装备。每张图的上半部为海竿、线轮和支架，下半部为手竿、支架和线组盘。生成四张图后再运行 `tackle.py` 生成三语商店共用的图集和饵碟。每格 160 像素。蚯蚓占图集第 25 格（从 0 起算），库存和饵碟使用索引 6。桌面渲染将四款淡水漂、海漂和探头绘入 128 × 256 贴图。运行 `dist\Checks.exe --rig-preview` 可导出四个水域的抛竿帧和装备组合。`waters.py` 生成江、河、海的远景。每幅图为 2048 × 1152 像素，末行红色通道记录各列水线相对第 611 行的偏移，供 OpenGL 和软件渲染计算倒影。
 
 `fish-art.py` 读取 `assets/fish.txt`，并使用显卡测试生成的 `dist/day.png` 制作横幅。鱼种编号对应图集位置与存档索引，新增鱼种时要保留已有编号。末两列分别是允许的水域（逗号分隔的 WaterScene 名称）和稀有度（Common、Rare、Mythic）。每个水域只允许一个神话鱼种。补充三语名称、插画和存档迁移后，用离线回归验证每张地图的可达鱼种及海淡水隔离。
 

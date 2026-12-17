@@ -310,12 +310,85 @@ internal static class TrayTests
         }
     }
 
+    static void MapTest(string code)
+    {
+        var lake=FishingWater.At(null,DateTimeOffset.Now,SeasonChoice.Summer,null);
+        var game=new FishingGame(null,new Random(31),lake,FishingGame.Now);
+        int switches=0;
+        using(var f=new FishDialog(game,delegate{},water=>{
+            switches++;
+            game.Water=lake.In(water);
+            return true;
+        }))
+        using(var image=new Bitmap(864,618))
+        using(var g=Graphics.FromImage(image))
+        {
+            var handler=typeof(FishDialog).GetMethod("OnMouseClick",
+                System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+            Action<int,int> click=(x,y)=>{
+                f.PaintFrame(g,image.Size,FishingGame.Now);
+                var e=new MouseEventArgs(MouseButtons.Left,1,x*f.ClientSize.Width/864,y*f.ClientSize.Height/618,0);
+                handler.Invoke(f,new object[]{e});
+            };
+            var d=game.Data;
+            long due=d.Due;
+            int bait=d.Bait;
+            d.Wishes=2;
+            SetProgress(d,10,6);
+            click(700,112);
+            f.PaintFrame(g,image.Size,FishingGame.Now);
+            image.Save(Path.Combine(Application.StartupPath,"maps-"+code+".png"));
+            click(730,540);
+            Require(switches==0,"sea remains locked");
+            d.Hook=new Landing{Id=0,Scene=WaterScene.Lake};
+            click(730,312);
+            Require(switches==0,"cannot switch with a bite");
+            d.Hook=null;
+            click(730,312);
+            Require(switches==1 && game.Water.Scene==WaterScene.Stream && d.Bait==bait &&
+                d.Wishes==2 && d.Due==due,"switch from dock without recast");
+            for(int i=0;i<5;i++) Press(f,Keys.Tab);
+            Press(f,Keys.Enter);
+            Press(f,Keys.Escape);
+            Require(!f.IsDisposed,"return to dock from maps");
+            click(782,388);
+            Require(d.ManualCast && !game.Ready && d.Due==due,"toggle leaves live line alone");
+            click(782,422);
+            Require(!d.CastAnimation && d.CatchAnimation && d.ManualCast && d.Due==due && d.Wishes==2,"dock cast animation only");
+            click(700,165);
+            Require(!game.Ready,"retrieve needs confirmation");
+            click(700,165);
+            Require(game.Ready,"retrieve returns to dock");
+            f.PaintFrame(g,image.Size,FishingGame.Now);
+            image.Save(Path.Combine(Application.StartupPath,"manual-"+code+".png"));
+            click(102,506);
+            click(782,213);
+            f.PaintFrame(g,image.Size,FishingGame.Now);
+            image.Save(Path.Combine(Application.StartupPath,"boxes-"+code+".png"));
+            int before=d.Coins;
+            click(352,514);
+            Require(d.Coins==before-10 && d.Stock[Fish.Earthworm]==5,"buy earthworms");
+            f.ShowPage(0);
+            click(102,506);
+            Require(game.Ready && d.Bait==Fish.Earthworm && d.Stock[Fish.Earthworm]==5,"prepare earthworms");
+            f.PaintFrame(g,image.Size,FishingGame.Now);
+            image.Save(Path.Combine(Application.StartupPath,"worms-"+code+".png"));
+            Press(f,Keys.Space);
+            Require(!game.Ready && d.Wishes==0 && d.Due>FishingGame.Now && d.Stock[Fish.Earthworm]==4,"space casts once");
+            click(782,388);
+            Require(!d.ManualCast && !d.CastAnimation,"back to auto with animation off");
+            click(782,422);
+            Require(d.CastAnimation && !d.ManualCast,"dock animation restored");
+        }
+    }
+
     static int SmallPanels(DesktopWeather weather,bool interactive)
     {
         foreach(var code in Ui.Codes.Skip(1))
         foreach(float scale in new[]{1f,1.5f,2f})
         {
             Ui.Select(null,code);
+            if(scale==1) MapTest(code);
             var area=new Rectangle(0,0,scale==2 ? 1280 : 1024,680);
             var game=new FishingGame(null,new Random(31),FishingWater.At(null,DateTimeOffset.Now,SeasonChoice.Summer,null),FishingGame.Now);
             SetProgress(game.Data,50,20,12,12);
@@ -345,8 +418,8 @@ internal static class TrayTests
                 game.Data.Coins=5100;
                 long due=game.Data.Due;
                 Press(fish,Keys.Control|Keys.Shift|Keys.Tab);
-                // Four tabs, five bait packs, gear and float styles.
-                for(int j=0;j<11;j++) Press(fish,Keys.Tab);
+                // Four tabs, six bait packs, gear and float styles.
+                for(int j=0;j<5+Fish.Baits.Length;j++) Press(fish,Keys.Tab);
                 Press(fish,Keys.Enter);
                 Press(fish,Keys.Tab);
                 Press(fish,Keys.Enter);
@@ -373,7 +446,7 @@ internal static class TrayTests
                 for(int id=0;id<Tackle.Slots;id++)
                 {
                     if(id>0) Press(fish,Keys.Right);
-                    for(int j=0;j<17;j++) Press(fish,Keys.Tab);
+                    for(int j=0;j<11+Fish.Baits.Length;j++) Press(fish,Keys.Tab);
                     Press(fish,Keys.Enter);
                     int coins=game.Data.Coins;
                     int bit=1<<id;
@@ -388,6 +461,19 @@ internal static class TrayTests
                     {
                         fish.PaintFrame(g,image.Size,FishingGame.Now+5000);
                         image.Save(Path.Combine(Application.StartupPath,"slot-"+code+"-"+id+".png"));
+                        if(id==Tackle.Rod || id==Tackle.Reel)
+                        {
+                            var origin=game.Water;
+                            var stage=game.Data.LegacyStage;
+                            game.Data.LegacyStage=3;
+                            game.Water=origin.In(WaterScene.Sea);
+                            fish.PaintFrame(g,image.Size,FishingGame.Now+5000);
+                            image.Save(Path.Combine(Application.StartupPath,"sea-slot-"+code+"-"+id+".png"));
+                            Require(game.Water.Scene==WaterScene.Sea && game.Data.Due==due &&
+                                (game.Data.EquippedTools&bit)!=0 && game.Data.Coins==coins,"shared sea gear");
+                            game.Data.LegacyStage=stage;
+                            game.Water=origin;
+                        }
                     }
                 }
                 if(scale==2)

@@ -35,7 +35,7 @@ try {
     $metadata = "$env:SystemRoot\System32\WinMetadata"
     $options = @(
         '/win32manifest:src\App\LakeView.manifest',
-        '/resource:assets\ui.tsv,ui.tsv',
+        '/resource:assets\ui.tsv,ui.tsv','/resource:assets\water-cards.jpg,water-cards.jpg',
         '/resource:assets\LakeView.ico,LakeView.ico','/resource:assets\Bite.ico,Bite.ico',
         "/r:$framework\System.Runtime.dll","/r:$metadata\Windows.Foundation.winmd","/r:$metadata\Windows.Devices.winmd",
         '/resource:vendor\cities.gz,cities.gz','/resource:vendor\WEATHER-NOTICE.txt,WEATHER-NOTICE.txt',
@@ -47,7 +47,7 @@ try {
     $resources = @(
         'src\Rendering\Lake.frag','vendor\astronomy.dll','vendor\HYG.bin','vendor\HYG-NOTICE.txt',
         'assets\estuary.png','assets\stream.png','assets\coast.png',
-        'assets\shore.png','assets\bare.png','assets\sea-shore.png','assets\sea-bare.png',
+        'assets\seats.png','assets\bare.png','assets\sea-bare.png',
         'assets\fish.png','assets\fish.txt','assets\fishing-banner.jpg',
         'assets\rig-0.png','assets\rig-1.png','assets\rig-2.png','assets\rig-3.png','assets\bait-dishes.png','assets\tackle.png'
     )

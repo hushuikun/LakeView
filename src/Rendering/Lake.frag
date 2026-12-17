@@ -1,7 +1,7 @@
 #version 120
 // All art coordinates are top-down. The first FBO is bottom-up in GL.
 uniform sampler2D field, relief, grove, reflection, visitors, bolt, starMap, shore;
-uniform vec4 sun, moon, air, season, conditions, clock, screen, squall, starlight, starGrid, pole, center, fishing, tug, floatPaint;
+uniform vec4 sun, moon, air, season, conditions, clock, screen, squall, starlight, starGrid, pole, center, fishing, tug, floatPaint, swing, blank;
 #define gustPower squall.x
 #define strikeX squall.z
 #define day sun.w
@@ -441,13 +441,14 @@ vec3 water(vec2 p,float edge) {
     return mix(c,mist,sat(steam+.21*fog));
 }
 
-// The art covers only the lower half. Keep the rigid rod and creel out
+// The art covers only the lower half. Keep the rigid rod and seat out
 // of the wind mask. The reed bases stay fixed at the water's edge.
 vec3 bank(vec2 p,vec3 back) {
     vec2 uv=vec2(p.x,p.y*2.-1.);
     float sides=1.-smoothstep(.07,.16,p.x)+smoothstep(.951,.986,p.x);
     float bend=sea ? 0. : sides*(1.-smoothstep(.5,p.x>.5 ? .755 : .855,p.y));
     float gust=sin(time*1.34+p.x*17.)+.39*sin(time*2.09+p.x*37.);
+    if(blank.y>.5 && p.x>.875) bend*=1.-smoothstep(.64,.679,p.y);
     uv.x+=bend*(wind*.0027*gust+storm*(.005*gust-.014*gustPower));
     // Refraction is limited to the strip of shallow water below the rig.
     if(p.y>.78 && p.x>.22 && p.x<.58) {
@@ -455,14 +456,21 @@ vec3 bank(vec2 p,vec3 back) {
         float shallow=spot(p.y-shoreY+.047,.037)*smoothstep(.22,.275,p.x)*(1.-smoothstep(.53,.58,p.x));
         uv.y+=shallow*.024*(n(vec2(p.x*.8-drift*.003,p.y*6.+time*.042))-.5);
     }
-    // Bend the portion over open water. Zero slope at the support;
-    // the fishing line starts at the displaced first guide.
-    if(fishing.x>0. && p.x>.62 && p.x<.73 && p.y<.75) {
-        float u=clamp((1400.-p.x*1920.)/182.,0.,1.);
-        uv.y-=(fishing.y-639.)*u*u*(1.5-.5*u)/540.;
+    uv.y=min(539.5,uv.y*540.)/1020.;
+    vec4 art=p.y>.5 ? texture2D(shore,uv) : vec4(0.);
+    // Invert the grip rotation, then unbend only the flexible end. The rests,
+    // ground and seat box are never sampled through the rod transform.
+    if(blank.y>.5 && p.x>.55) {
+        vec2 d=p*vec2(1920.,1080.)-swing.zw;
+        vec2 q=blank.zw+vec2(dot(d,swing.xy),dot(d,vec2(-swing.y,swing.x)));
+        float u=sat((1400.-q.x)/181.);
+        q.y-=blank.x*u*u*(1.5-.5*u);
+        if(q.x>=1200. && q.x<1920. && q.y>=600. && q.y<1080.) {
+            vec2 texel=clamp(q-vec2(1200.,600.),vec2(.5),vec2(719.5,479.5));
+            vec4 stick=texture2D(shore,(texel+vec2(128.,540.))/vec2(1920.,1020.));
+            art=art*(1.-stick.a)+stick;
+        }
     }
-    uv.y=min(539.5,uv.y*540.)/668.;
-    vec4 art=texture2D(shore,uv);
     if(art.a<.001) return back;
     vec3 base=art.rgb/max(art.a,.001);
     float value=dot(base,vec3(.26,.61,.13));
@@ -472,9 +480,10 @@ vec3 bank(vec2 p,vec3 back) {
     base=mix(base,vec3(1.07,1.05,.94)*value,season.z*.51);
     if(season.w>.001 && p.y>.725) {
         float ground=smoothstep(.79,.91,p.y+.12*sides);
-        // Keep snow off the vertical leather and wicker sides.
+        // Keep snow off the upright face of the seat box.
         float wicker=smoothstep(.052,.14,base.r-base.g)*smoothstep(.78,.81,p.y);
-        float dust=ground*(1.-wicker)*smoothstep(.22,.57,value+.26*(n(p*5.)-.44));
+        float box=blank.y>.5 ? smoothstep(.885,.90,p.x)*(1.-smoothstep(.90,.97,p.y)) : 0.;
+        float dust=ground*(1.-wicker)*(1.-box)*smoothstep(.22,.57,value+.26*(n(p*5.)-.44));
         base=mix(base,vec3(.73,.81,.86)+value*.17,dust*season.w);
     }
     float direct=day*(1.-.29*cover-.14*shade-.28*storm);
@@ -518,11 +527,12 @@ vec3 tackle(vec2 p,vec3 c) {
         c=mix(c,vec3(.83,.955,1.)*(.52+.48*light),.82*crest*(1.-wake));
         c+=vec3(.19,.28,.32)*pull*spot(sr-7.,3.);
     }
-    float height=max(0.,15.-tug.x);
-    float t=(q.y-fishing.y)/(fishing.w-height-fishing.y);
+    float height=max(0.,(sea ? 7. : 15.)-tug.x);
+    // Keep the main line at the waterline, even when the antenna goes under.
+    float t=(fishing.x-q.x)/max(1.,fishing.x-fishing.z);
     if(t>0. && t<1.) {
-        float x=mix(fishing.x,fishing.z+height*lean,t)+t*(1.-t)*(16.+wind*4.*sin(time*1.2))*(1.-pull);
-        c=mix(c,silver,(.45+.33*pull)*spot(q.x-x,.88));
+        float y=mix(fishing.y,fishing.w,t)+t*(1.-t)*30.*(1.-pull);
+        c=mix(c,silver,(.42+.30*pull)*spot(q.y-y,.92));
     }
     if(abs(v.x)>20. || abs(v.y)>22.) return c;
     v.x+=v.y*lean;
@@ -534,7 +544,7 @@ vec3 tackle(vec2 p,vec3 c) {
         if(abs(v.x)<9.9 && v.y> -16.9 && v.y<2.9) {
             vec2 cell=vec2(mod(floatPaint.w,4.),floor(floatPaint.w*.25));
             vec2 local=(v+vec2(10.,17.))*.05;
-            vec4 dye=texture2D(shore,(vec2(0.,540.)+32.*(cell+local))/vec2(1920.,668.));
+            vec4 dye=texture2D(shore,(vec2(0.,540.)+32.*(cell+local))/vec2(1920.,1020.));
             c=c*(1.-dye.a)+dye.rgb*light;
         }
     }
@@ -565,9 +575,9 @@ void main() {
         if(p.y<=edge) c=mirrored(originalLake ? vec2(p.x,p.y*line/horizon) : p);
         else {
             c=water(p,edge);
-            if(fishing.x>0. && p.x>.50 && p.x<.66 && p.y>.58 && p.y<.708) c=tackle(p,c);
+            if(fishing.x>0. && p.x>.50 && p.x<.66 && p.y>.58 && p.y<.745) c=tackle(p,c);
         }
-        if(p.y>.5) c=bank(p,c);
+        if(p.y>.5 || (blank.y>.5 && swing.y>0. && p.x>.55)) c=bank(p,c);
         if(clock.z>.5) {
             vec4 motion=texture2D(visitors,p);
             c=c*(1.-motion.a)+motion.rgb;

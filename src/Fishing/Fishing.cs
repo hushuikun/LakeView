@@ -42,7 +42,8 @@ internal sealed class Fish
     }
     internal static string[] Periods { get { return Ui.Group("periods"); } }
     internal static string[] Baits { get { return Ui.Group("baits"); } }
-    internal static readonly int[] Costs={0,8,10,15,12,10};
+    internal const int Earthworm=6;
+    internal static readonly int[] Costs={0,8,10,15,12,10,10};
     internal static string[] Lures { get { return Ui.Group("lures"); } }
     internal static string[] Tools { get { return Ui.Group("tools"); } }
     internal static string[] Effects { get { return Ui.Group("effects"); } }
@@ -73,7 +74,7 @@ internal sealed class Fish
 // columns hold mutually exclusive slots. Zero is the free starter item.
 internal static class Tackle
 {
-    internal const int Rod=0, Reel=1, Probe=2, Rest=3, Basket=4, Slots=5, Models=3;
+    internal const int Rod=0, Reel=1, Probe=2, Rest=3, Box=4, Slots=5, Models=3;
     internal static int Mask(int slot) {return (1 | 1<<Slots | 1<<(2*Slots))<<slot;}
     internal static int Model(int tools,int slot)
     {
@@ -82,7 +83,7 @@ internal static class Tackle
     }
     internal static int SaleBonus(int tools,int grams)
     {
-        switch(Model(tools,Basket))
+        switch(Model(tools,Box))
         {
             case 1:return 8;
             case 2:return grams>=2000 ? 15 : 0;
@@ -213,7 +214,7 @@ internal sealed class FishingWater
         var grams=f.Min+(int)Math.Round((f.Max-f.Min)*Math.Pow(roll,2.2));
         return Math.Min(f.Max,(int)Math.Round(grams*(1+extra)));
     }
-    internal long Wait(Random random,int tools)
+    internal long Wait(Random random,int tools,int bait=0)
     {
         // Truncated exponential with a 10 minute quiet period and a long tail.
         double scale=Band==0||Band==2 ? 74 : Band==3 ? 91 : 82;
@@ -221,7 +222,10 @@ internal sealed class FishingWater
         if(Weather==6||Weather==7) scale*=1.14;
         scale*=ReelScale(tools);
         double minutes=10-scale*Math.Log(1-random.NextDouble()*(1-Math.Exp(-590/scale)));
-        return Math.Min(36000000L,Math.Max(600000L,(long)(minutes*60000)));
+        // The universal bait only trims the random wait. It never changes
+        // species weights, habitat eligibility or the first ten minutes.
+        long wait=Math.Min(36000000L,Math.Max(600000L,(long)(minutes*60000)));
+        return bait==Fish.Earthworm ? wait-(wait-600000L)/20 : wait;
     }
 }
 
@@ -302,6 +306,8 @@ internal sealed class FishingSave
     public long Due {get;set;}
     public bool Notify {get;set;}
     public bool CatchAnimation {get;set;}
+    public bool CastAnimation {get;set;}
+    public bool ManualCast {get;set;}
     public int Wishes {get;set;}
     public long DisabledAt {get;set;}
     public string Message {get;set;}
@@ -350,7 +356,7 @@ internal sealed class FishingSave
     internal string Progress(WaterScene scene)
     {
         var goal=Goals[scene];
-        string label=Ui.F("scene.total",SceneOptions.WaterNames[(int)scene],Math.Min(Total,goal.Catches),
+        string label=Ui.F("scene.total",Math.Min(Total,goal.Catches),
             goal.Catches,Math.Min(Species,goal.Species),goal.Species);
         if(goal.Stream>0) label+=Ui.F("scene.stream",Math.Min(StreamCatches,goal.Stream),goal.Stream);
         if(goal.River>0) label+=Ui.F("scene.river",Math.Min(RiverCatches,goal.River),goal.River);
@@ -373,6 +379,8 @@ internal sealed class FishingSave
                 case "已恢复上次备份": return Ui.S("log.restored");
                 case "鱼已逃走。已换回免费面团，重新抛竿。": return Ui.S("log.escape");
                 case "浮漂有动静，快提竿！": return Ui.S("log.bite");
+                case "log.idle": case "log.missed": return Ui.S(Message);
+                case "log.thrown": return Ui.F(Message,Fish.Baits[Bait]);
                 case "log.recast": return Ui.F("log.recast",Fish.Baits[Bait]);
                 case "log.cast": case "log.restored": case "log.escape": case "log.bite": return Ui.S(Message);
             }
@@ -387,7 +395,7 @@ internal sealed class FishingSave
     }
     public FishingSave()
     {
-        Coins=80; Notify=true; CatchAnimation=true;
+        Coins=80; Notify=true; CatchAnimation=true; CastAnimation=true;
         Stock=new int[Fish.Baits.Length]; Count=new int[Fish.All.Length]; Best=new int[Fish.All.Length];
         Bag=new List<Landing>(); Message="log.cast";
     }
@@ -418,6 +426,9 @@ internal sealed class FishingGame
     internal string Error { get { return errorKey==null ? null : Ui.S(errorKey); } }
     internal int Revision;
     internal event Action Bite;
+    // Runtime only. Restoring or resuming an existing line never replays a cast.
+    internal int CastNumber {get;private set;}
+    internal bool Ready {get {return Active && Data.ManualCast && Data.Due==0;}}
     readonly string path;
     readonly Random random;
     readonly JavaScriptSerializer json=new JavaScriptSerializer {MaxJsonLength=16777216};
@@ -430,7 +441,7 @@ internal sealed class FishingGame
         Data=new FishingSave {LegacyStage=0};
         if(path!=null) Restore();
         Water=water;
-        if(Data.Due==0 && Active) {Cast(now); Save(); }
+        if(Data.Due==0 && !Data.ManualCast && Active) {Cast(now); Save(); }
         else if(repair) Save();
     }
 
@@ -470,6 +481,10 @@ internal sealed class FishingGame
         if(fields==null || !fields.ContainsKey("Count") || !fields.ContainsKey("Best") || !fields.ContainsKey("Stock"))
             throw new InvalidDataException();
         var d=json.ConvertToType<FishingSave>(fields);
+        // Pre-earthworm saves have six stock slots. Preserve the bait already
+        // on the line, including a paid last portion with zero spares.
+        if(d!=null && d.Stock!=null && d.Stock.Length==Fish.Earthworm && d.Bait<d.Stock.Length)
+            d.Stock=d.Stock.Concat(new[]{0}).ToArray();
         // Both released layouts are prefixes of the expanded atlas.
         if(d!=null && d.Count!=null && d.Best!=null && d.Count.Length==d.Best.Length &&
            (d.Count.Length==33 || d.Count.Length==34))
@@ -498,7 +513,7 @@ internal sealed class FishingGame
         if(!d.OwnsFloat(d.FloatIndex)) d.FloatIndex=0;
         if(!d.LegacyStage.HasValue)
             d.LegacyStage=d.Total>=6 ? (d.RiverCatches>=2 && d.StreamCatches>=2 ? 3 : 2) : d.Total>=3 ? 1 : 0;
-        if(d.Hook!=null && (!d.Unlocked(d.Hook.Scene) || !d.Hook.Species.LivesIn(d.Hook.Scene)))
+        if(d.Hook!=null && (d.Due==0 || !d.Unlocked(d.Hook.Scene) || !d.Hook.Species.LivesIn(d.Hook.Scene)))
             throw new InvalidDataException();
         return d;
     }
@@ -540,7 +555,45 @@ internal sealed class FishingGame
         Data.Wishes=0;
         Data.ReelOnCast=(Data.EquippedTools&2)!=0;
         Data.ReelPercent=(int)Math.Round(Water.ReelScale(Data.EquippedTools)*100);
-        Data.Start=now; Data.Due=now+Water.Wait(random,Data.EquippedTools);
+        Data.Start=now; Data.Due=now+Water.Wait(random,Data.EquippedTools,Data.Bait);
+        CastNumber++;
+    }
+    void FinishLine(long now)
+    {
+        if(!Data.ManualCast) { Cast(now); return; }
+        Data.Hook=null;
+        Data.Start=Data.Due=0;
+        Data.Wishes=0;
+        if(Data.Bait!=0 && Data.Stock[Data.Bait]==0) Data.Bait=0;
+    }
+    internal bool CastNow(long now)
+    {
+        if(!Ready) return false;
+        Data.Message="log.thrown";
+        Cast(now);
+        Save();
+        return true;
+    }
+    internal void ToggleCast(long now)
+    {
+        if(!Active) return;
+        Advance(now);
+        Data.ManualCast=!Data.ManualCast;
+        if(!Data.ManualCast && Data.Due==0)
+        {
+            Data.Message="log.thrown";
+            Cast(now);
+        }
+        Save();
+    }
+    internal bool Retrieve(long now)
+    {
+        Advance(now);
+        if(!Active || !Data.ManualCast || Data.Due==0 || Data.Hook!=null) return false;
+        FinishLine(now);
+        Data.Message="log.idle";
+        Save();
+        return true;
     }
     internal bool Enabled {get {return Data.DisabledAt==0;}}
     internal bool Active {get {return !blocked && Enabled;}}
@@ -551,7 +604,7 @@ internal sealed class FishingGame
     internal void Advance(long now)
     {
         if(retry>0 && now>=retry) Save();
-        if(!Active || now<Data.Due) return;
+        if(!Active || Data.Due==0 || now<Data.Due) return;
         bool fresh=Data.Hook==null;
         if(fresh)
         {
@@ -565,8 +618,8 @@ internal sealed class FishingGame
         {
             Data.Escaped++;
             Data.Bait=0;
-            Data.Message="log.escape";
-            Cast(now); Save();
+            Data.Message=Data.ManualCast ? "log.missed" : "log.escape";
+            FinishLine(now); Save();
         }
         else if(fresh)
         {
@@ -587,7 +640,7 @@ internal sealed class FishingGame
         Data.Best[c.Id]=Math.Max(Data.Best[c.Id],c.Grams);
         Data.Bag.Add(c);
         Data.Message=first ? (c.Species.Secret ? "log.hidden" : "log.first") : "log.catch";
-        Cast(now); Save(); return true;
+        FinishLine(now); Save(); return true;
     }
     internal void Toggle(long now)
     {
@@ -601,7 +654,7 @@ internal sealed class FishingGame
                 Data.Start+=gap; Data.Due+=gap;
             }
             Data.DisabledAt=0;
-            if(Data.Due==0) Cast(now);
+            if(Data.Due==0 && !Data.ManualCast) Cast(now);
         }
         Save();
         Advance(now);
@@ -616,6 +669,11 @@ internal sealed class FishingGame
         }
         Save();
         return true;
+    }
+    internal void ToggleCastAnimation()
+    {
+        if(!Active) return;
+        Data.CastAnimation=!Data.CastAnimation; Save();
     }
     internal void ToggleAnimation()
     {
@@ -634,8 +692,8 @@ internal sealed class FishingGame
         if(id==Data.Bait) return true;
         if(id!=0 && Data.Stock[id]<1) return false;
         Data.Bait=id;
-        Data.Message="log.recast";
-        Cast(now); Save(); return true;
+        Data.Message=Data.ManualCast ? "log.idle" : "log.recast";
+        FinishLine(now); Save(); return true;
     }
     internal bool Buy(int id,bool gear,long now)
     {

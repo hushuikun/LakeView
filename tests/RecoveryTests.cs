@@ -46,10 +46,30 @@ internal sealed partial class Wallpaper
         using(var app=new Wallpaper(true,"",new RenderOptions{WallpaperOff=true}))
         {
             app.timer.Stop();
+            app.LocalizeMenu();
+            RequireRecovery(app.more.Text==Ui.S("tray.more")+"    v"+typeof(Wallpaper).Assembly.GetName().Version.ToString(3),
+                "one tray version matching assembly");
             app.SyncWallpaperMenu();
             var d=app.game.Data;
             RequireRecovery(app.views.Count==0 && !app.showWallpaper.Checked && !app.retryNow.Available &&
                 !app.retryWallpaper.Available && app.game.Enabled && app.fishMenu.Available,"fishing only startup");
+            long due=d.Due;
+            RequireRecovery(!app.SwitchWater(WaterScene.Stream),"cannot visit a locked map");
+            d.LegacyStage=1;
+            d.Wishes=1;
+            app.saved=app.scene=new SceneOptions { Minute=417, Weather=WeatherChoice.Cloudy, Season=SeasonChoice.Spring };
+            using(var panel=new SceneDialog(app.weather,app.saved,d,x=>{app.scene=x; app.UpdateSky();},app.SaveScene))
+            {
+                app.sceneDialog=panel;
+                panel.Controls.OfType<TrackBar>().Single().Value=600;
+                RequireRecovery(app.SwitchWater(WaterScene.Stream) && app.game.Water.Scene==WaterScene.Stream &&
+                    app.saved.Water==WaterScene.Stream && app.saved.Minute==417 && app.saved.Weather==WeatherChoice.Cloudy &&
+                    app.saved.Season==SeasonChoice.Spring && app.scene.Minute==600 && app.scene.Water==WaterScene.Stream &&
+                    d.Wishes==1 && d.Due==due,"dock switches map without saving other previews or recasting");
+                app.sceneDialog=null;
+                app.scene=app.saved;
+                app.UpdateSky();
+            }
             int bites=0;
             app.game.Bite+=delegate {bites++;};
             d.Notify=true;
@@ -57,6 +77,7 @@ internal sealed partial class Wallpaper
             app.desktop.Refresh=app.desktop.Rebuild=true;
             app.Tick(null,EventArgs.Empty);
             var hook=d.Hook;
+            RequireRecovery(!app.SwitchWater(WaterScene.Lake) && app.game.Water.Scene==WaterScene.Stream,"bite pins dock location");
             RequireRecovery(app.views.Count==0 && hook!=null && bites==1 && app.quickLift.Available &&
                 app.game.Remaining(FishingGame.Now)>590,"bite with wallpaper disabled");
             int tries=0;
@@ -70,6 +91,34 @@ internal sealed partial class Wallpaper
             app.showWallpaper.PerformClick();
             RequireRecovery(app.graphics.WallpaperOff && d.Hook==hook && app.game.Lift(FishingGame.Now) &&
                 d.Bag.Count==1 && d.Due>FishingGame.Now,"land and recast while off");
+            app.automaticCast.PerformClick();
+            RequireRecovery(!app.automaticCast.Checked && app.game.Retrieve(FishingGame.Now),"manual tray switch");
+            app.RefreshFishing(FishingGame.Now);
+            RequireRecovery(app.quickLift.Available && app.quickLift.Text==Ui.S("cast.go"),"tray cast action");
+            int count=app.game.CastNumber;
+            app.quickLift.PerformClick();
+            RequireRecovery(!app.quickLift.Available && app.game.CastNumber==count+1 && d.Due>FishingGame.Now,
+                "tray casts once even with wallpaper off");
+            long end=d.Due;
+            app.graphics.WallpaperOff=false;
+            app.UpdateCastClock(5);
+            var motion=new Motion(1);
+            app.UpdateBite(FishingGame.Now,motion);
+            RequireRecovery(motion.Casting && app.animateCast.Checked,"pending cast animates");
+            app.animateCast.PerformClick();
+            app.UpdateCastClock(5.1);
+            app.UpdateBite(FishingGame.Now,motion);
+            RequireRecovery(!motion.Casting && motion.LineOut && !app.animateCast.Checked && d.CatchAnimation &&
+                d.Due==end && d.ManualCast,"skip cast in progress, retain timer");
+            RequireRecovery(app.game.Retrieve(FishingGame.Now) && app.game.CastNow(FishingGame.Now),"throw while disabled");
+            app.UpdateCastClock(6);
+            app.UpdateBite(FishingGame.Now,motion);
+            RequireRecovery(!motion.Casting && motion.LineOut,"new cast settles immediately");
+            app.animateCast.PerformClick();
+            app.UpdateCastClock(6.1);
+            app.UpdateBite(FishingGame.Now,motion);
+            RequireRecovery(!motion.Casting && motion.LineOut && app.animateCast.Checked,"no replay on enable");
+            app.graphics.WallpaperOff=true;
         }
         Console.WriteLine("PASS: wallpaper off, no desktop retries, tray bite, re-enable, land and recast");
     }
@@ -270,7 +319,7 @@ internal sealed partial class Wallpaper
         {
             language.DropDownItems[Array.IndexOf(Ui.Codes,code)].PerformClick();
             CheckMenu(normalMenu,code);
-            RequireRecovery(Ui.Choice==code && more.Text==Ui.S("tray.more") &&
+            RequireRecovery(Ui.Choice==code && more.Text==Ui.S("tray.more")+"    v"+AppVersion.Number &&
                 fishingOptions.Text==Ui.S("tray.fishingOptions") && alerts.Text==Ui.S("alert.switch") &&
                 autoPause.Text==Ui.S("tray.autoPause") && skyInfo.Text==Ui.S("tray.sky").Replace("&","&&") &&
                 language.DropDownItems[0].Text==Ui.S("app.system") &&

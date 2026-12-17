@@ -4,7 +4,7 @@ using System.Windows.Forms;
 
 internal sealed class SceneDialog : Form
 {
-    private static readonly Color Ink=PanelTheme.Ink, Teal=PanelTheme.Teal, Muted=PanelTheme.Muted;
+    private static readonly Color Ink=PanelTheme.Ink, Muted=PanelTheme.Muted;
     private readonly CheckBox live = new CheckBox { AutoSize = true };
     private readonly DateTimePicker time = new DateTimePicker {
         Format = DateTimePickerFormat.Custom, CustomFormat = "HH:mm", ShowUpDown = true };
@@ -14,8 +14,6 @@ internal sealed class SceneDialog : Form
     private WaterScene waterChoice;
     private readonly FishingSave progress;
     private readonly Label notice;
-    private readonly Label[] milestones=new Label[3];
-    private static readonly WaterScene[] route={WaterScene.Stream,WaterScene.River,WaterScene.Sea};
     private readonly Label city;
     private readonly DesktopWeather weather;
     private readonly Action<SceneOptions> preview;
@@ -38,7 +36,7 @@ internal sealed class SceneDialog : Form
         Font = new Font(Ui.FontName, 10F);
         ForeColor = Ink;
         BackColor = PanelTheme.Paper;
-        ClientSize = new Size(482, 615);
+        ClientSize = new Size(482, 540);
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
@@ -74,21 +72,19 @@ internal sealed class SceneDialog : Form
         });
 
         Caption("scene.water", 24, 366, 200, true);
-        waterButtons = Choices(SceneOptions.WaterNames, 4, 401, delegate(int i) {
-            waterChoice = (WaterScene)i;
-            Changed();
-        });
+        waterButtons = Choices(SceneOptions.WaterNames, 4, 401, i=>SelectWater((WaterScene)i));
         // Display in unlock order without changing the persisted enum values.
         int left=waterButtons[1].Left;
         waterButtons[1].Left=waterButtons[2].Left;
         waterButtons[2].Left=left;
         int first=waterButtons[0].TabIndex;
-        for(int i=0;i<route.Length;i++) waterButtons[(int)route[i]].TabIndex=first+i+1;
-        for(int i=0;i<route.Length;i++) milestones[i]=Caption("",24,444+i*25,434,false);
-        notice=Caption("",24,522,434,false);
-        var reset = MakeButton("scene.reset", 24, 558, 148);
-        var cancel = MakeButton("scene.cancel", 260, 558, 90);
-        var apply = MakeButton("scene.save", 358, 558, 100);
+        waterButtons[(int)WaterScene.Stream].TabIndex=first+1;
+        waterButtons[(int)WaterScene.River].TabIndex=first+2;
+        waterButtons[(int)WaterScene.Sea].TabIndex=first+3;
+        notice=Caption("",24,447,434,false);
+        var reset = MakeButton("scene.reset", 24, 483, 148);
+        var cancel = MakeButton("scene.cancel", 260, 483, 90);
+        var apply = MakeButton("scene.save", 358, 483, 100);
         PanelTheme.Style(apply, true);
         AcceptButton = apply;
         CancelButton = cancel;
@@ -192,20 +188,15 @@ internal sealed class SceneDialog : Form
             button.Enabled=progress.Resolve(water)==water;
             PanelTheme.Style(button,waterChoice==water);
             if(!button.Enabled) button.BackColor=Color.FromArgb(228,235,235);
-            button.AccessibleDescription=progress.Unlocked(water) ? Ui.S("scene.ready") :
-                fishing ? progress.Progress(water) : Ui.S("scene.locked");
+            button.AccessibleDescription=Ui.S(progress.Unlocked(water) ? "scene.ready" : "scene.locked");
         }
-        for(int i=0;i<route.Length;i++)
-        {
-            var label=milestones[i];
-            var water=route[i];
-            bool open=progress.Unlocked(water);
-            label.ForeColor=open ? Teal : Muted;
-            label.Text=open || !fishing ? SceneOptions.WaterNames[(int)water]+"   ·   "+
-                Ui.S(open ? "scene.ready" : "scene.locked") : progress.Progress(water);
-        }
-        notice.Text=Ui.S(!fishing ? "scene.preview" : progress.Hook!=null ? "scene.hooked" :
-            progress.NeedsSpecies ? "scene.collect" : "scene.switch");
+        notice.Text=Ui.S(!fishing ? "scene.preview" : progress.Hook!=null ? "scene.hooked" : "scene.switch");
+    }
+
+    internal void SelectWater(WaterScene water)
+    {
+        waterChoice=water;
+        Changed();
     }
 
     internal void RefreshClock()

@@ -80,6 +80,14 @@ internal static class FishingTests
                 Assert(Ui.Group("shop.palette").Length==FloatStyle.All.Length,"palette labels");
                 Assert(Fish.Baits.Length==Fish.Costs.Length && Fish.Lures.Length==Fish.Baits.Length &&
                     Fish.Tools.Length==Fish.Prices.Length && Fish.Effects.Length==Fish.Tools.Length,"inventory translations");
+                Assert(Ui.Group("tools.inland").Length==Fish.Prices.Length &&
+                    Ui.Group("shop.inland").Length==Tackle.Slots,"inland gear labels");
+                for(int id=0;id<Fish.Prices.Length;id++)
+                {
+                    bool changes=id%Tackle.Slots<=Tackle.Reel;
+                    Assert((Ui.Group("tools.inland")[id]!=Fish.Tools[id])==changes &&
+                        (TackleArt.GearIcon(id,false)!=TackleArt.GearIcon(id,true))==changes,"shared gear "+id);
+                }
                 Assert(Fish.All.All(f=>f.IsMythic ? f.Hint.Contains(Ui.S("guide.stars")) : f.Hint.Contains(Fish.Baits[f.Bait])),"species hints");
                 Assert(!Ui.Select(dir,"unknown") && Ui.Choice==code,"invalid selection");
             }
@@ -137,7 +145,7 @@ internal static class FishingTests
                 Count=Enumerable.Range(0,33).ToArray(), Best=Enumerable.Range(10,33).ToArray(), Coins=712};
             File.WriteAllText(path,new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(legacy));
             var game=new FishingGame(path,new Random(31),water,now);
-            Assert(game.Error==null && game.Data.CatchAnimation && game.Data.Wishes==0 &&
+            Assert(game.Error==null && game.Data.CastAnimation && game.Data.CatchAnimation && game.Data.Wishes==0 &&
                 game.Data.Count.Length==48 && game.Data.Count[32]==32 && game.Data.Best[32]==42 &&
                 game.Data.Count[33]==0 && game.Data.Coins==712 && game.Data.Due==legacy.Due,"legacy 33 migration");
             var clock=new WishingStars(new ShortWait());
@@ -526,7 +534,7 @@ internal static class FishingTests
             Assert(sold.BonusPercent==8 && sold.Value>sold.Species.Value(sold.Grams) && game.Sell(sold) &&
                 d.Coins==sold.Value && d.CastScale==.68,"bonus after reload");
             Assert(Tackle.SaleBonus(1<<9,1999)==0 && Tackle.SaleBonus(1<<9,2000)==15 &&
-                Tackle.SaleBonus(1<<14,999)==20 && Tackle.SaleBonus(1<<14,1000)==0,"net boundaries");
+                Tackle.SaleBonus(1<<14,999)==20 && Tackle.SaleBonus(1<<14,1000)==0,"box boundaries");
             var fish=Fish.All.First(f=>f.Max>4000 && !f.Secret && f.LivesIn(water.Scene) && water.Weight(f,0,0)>0);
             water.Weather=5;
             Assert(water.Mass(fish,.5,1<<8)>water.Mass(fish,.5,1<<13) &&
@@ -645,8 +653,118 @@ internal static class FishingTests
         }
     }
 
+    static void ManualCasting()
+    {
+        string dir=Path.Combine(Path.GetTempPath(),"FSF-Cast-"+Guid.NewGuid().ToString("N"));
+        string file=Path.Combine(dir,"fishing.json");
+        var lake=Water(28,113,7,4,0);
+        long now=FishingGame.Now;
+        Func<FishingGame> load=()=>new FishingGame(file,new Random(37),lake,now);
+        try
+        {
+            var game=load();
+            var d=game.Data;
+            long due=d.Due;
+            Assert(!d.ManualCast && game.CastNumber==1 && due>now,"default automatic cast");
+            Assert(d.CastAnimation,"cast animation on by default");
+            game.ToggleCastAnimation();
+            Assert(!d.CastAnimation && !d.ManualCast && d.CatchAnimation && d.Due==due,"animation only");
+            game.ToggleCast(now+1000);
+            Assert(d.ManualCast && d.Due==due && !game.CastNow(now+2000),"manual preserves line");
+            Assert(game.Buy(1,false,now+2100) && game.Equip(1,now+2200) && game.Ready &&
+                d.Due==0 && d.Stock[1]==5 && game.CastNumber==1,"prepare bait without paying");
+            now+=86400000;
+            game.Advance(now);
+            Assert(d.Hook==null && d.Escaped==0 && !game.Wish(now) && !game.Lift(now),"idle has no events");
+            game.Toggle(now); game.Toggle(now+1);
+            game=load(); d=game.Data;
+            Assert(!d.CastAnimation && d.CatchAnimation,"cast animation persists independently");
+            Assert(game.Ready && game.CastNumber==0 && d.Stock[1]==5,"idle persists through pause and reload");
+            Assert(game.CastNow(now) && !game.CastNow(now) && d.Stock[1]==4 && game.CastNumber==1,"exactly one debit");
+            due=d.Due;
+            game=load(); d=game.Data;
+            Assert(d.Due==due && game.CastNumber==0 && !game.Ready && d.Stock[1]==4,"no replay on reload");
+            game.Advance(due);
+            Assert(!game.Retrieve(due) && !game.CastNow(due) && !game.Equip(0,due),"bite protected");
+            Assert(game.Lift(due+1) && game.Ready && d.Bag.Count==1 && d.Stock[1]==4 && d.Bait==1,"land then wait");
+            now=due+2;
+            Assert(game.CastNow(now) && d.Stock[1]==3 && game.Retrieve(now+1) && game.Ready &&
+                d.Stock[1]==3 && !game.Retrieve(now+2),"retrieve without refund");
+            Assert(game.CastNow(now+3),"second manual line");
+            now=d.Due+FishingGame.Window;
+            game.Advance(now);
+            Assert(d.Escaped==1 && d.Bait==0 && game.Ready && d.Hook==null && d.Stock[1]==2,"manual escape to idle");
+            Assert(game.Equip(1,now+1),"select after escape");
+            game.ToggleCast(now+2);
+            due=d.Due;
+            Assert(!d.ManualCast && due>now && d.Stock[1]==1 && !game.Retrieve(now+3),"auto resumes once");
+            game.ToggleCast(now+4);
+            Assert(game.Lift(due+1) && game.Ready && game.CastNow(due+2) && d.Stock[1]==0,"use last portion");
+            Assert(game.Lift(d.Due+1) && d.Bait==0 && game.Ready,"fallback with no stock");
+            Console.WriteLine("PASS: manual cast, idle, no replay, stock, retrieve, bite, escape, resume");
+        }
+        finally
+        {
+            if(Directory.Exists(dir))
+            {
+                foreach(var path in Directory.GetFiles(dir)) File.Delete(path);
+                Directory.Delete(dir);
+            }
+        }
+    }
+
+    static void Earthworms()
+    {
+        const int bait=Fish.Earthworm;
+        var water=Water(28,113,7,4,0);
+        foreach(WaterScene map in Enum.GetValues(typeof(WaterScene)))
+        {
+            var w=water.In(map);
+            foreach(int gear in new[]{0,7,31<<10})
+            {
+                var a=new Random(782); var b=new Random(782);
+                for(int i=0;i<1000;i++)
+                {
+                    long normal=w.Wait(a,gear), shortened=w.Wait(b,gear,bait);
+                    Assert(shortened>=600000 && shortened==normal-(normal-600000)/20,"gentle universal wait");
+                }
+                Assert(w.Weights(bait,gear,null).SequenceEqual(w.Weights(-1,gear,null)),"no bait affinity "+map);
+            }
+        }
+        long now=FishingGame.Now;
+        string file=Path.GetFullPath("dist/diagnostics/"+Guid.NewGuid().ToString("N")+".json");
+        try
+        {
+            var old=new {Tools=Tackle.Mask(Tackle.Box),StoredTools=(1<<4)|(1<<14),Coins=10,
+                Start=now,Due=now+3600000,Stock=new[]{0,4,3,2,1,0},Bait=5,Count=new int[48],Best=new int[48],
+                Bag=new[]{new Landing{Id=1,Grams=2200,At=now,BonusPercent=15}},
+                Hook=new Landing{Id=2,Grams=650,At=now+3600000,BonusPercent=20}};
+            File.WriteAllText(file,new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(old));
+            Func<FishingGame> load=()=>new FishingGame(file,new Random(13),water,now);
+            var game=load(); var d=game.Data;
+            Assert(game.Active && d.Tools==old.Tools && d.EquippedTools==(1<<9) && d.Due==old.Due &&
+                d.Stock.SequenceEqual(old.Stock.Concat(new[]{0})) && d.Bait==5 &&
+                d.Bag.Single().BonusPercent==15 && d.Hook.BonusPercent==20,"old boxes and six bait slots");
+            now=old.Due+1;
+            Assert(game.Lift(now) && game.Buy(bait,false,now) && d.Stock[bait]==5 && d.Coins==0,"worm purchase");
+            for(int i=4;i>=0;i--)
+            {
+                Assert(game.Equip(bait,++now) && d.Stock[bait]==i && d.Start==now,"worm recast");
+                if(i!=0) Assert(game.Equip(0,++now),"return to dough");
+            }
+            var copy=load();
+            Assert(copy.Data.Bait==bait && copy.Data.Stock[bait]==0 && copy.Data.Due==d.Due &&
+                copy.Lift(d.Due+1) && copy.Data.Last.Place.EndsWith(Fish.Baits[bait]) && copy.Data.Bait==0,
+                "last worm survives reload then switches to dough");
+        }
+        finally { File.Delete(file); File.Delete(file+".bak"); }
+        Console.WriteLine("PASS: universal bait, 12000 paired waits, old inventory, boxes and locked prices");
+    }
+
     internal static void Run()
     {
+        Earthworms();
+        ManualCasting();
         SaveRecovery();
         GearChanges();
         ShareCards();
@@ -683,7 +801,7 @@ internal static class FishingTests
         Assert(Water(28,114,7,4,0).Weight(grass,0,0)!=baseWeight,"site");
         Assert(Water(-41,114,7,4,0).Season==3 && Water(47,114,7,4,0).Weight(Fish.All[17],1,0)==0,"south / polar habitat");
         var found=new bool[Fish.All.Length];
-        for(int n=0;n<12000;n++)found[water.Pick(random,n%6,7).Id]=true;
+        for(int n=0;n<12000;n++)found[water.Pick(random,n%Fish.Baits.Length,7).Id]=true;
         Assert(Fish.All.All(f=>found[f.Id]==(f.LivesIn(WaterScene.Lake) && !f.IsMythic)),"ordinary rolls exclude mythic");
         long now=FishingGame.Now;
         string file=Path.GetFullPath("dist/diagnostics/"+Guid.NewGuid().ToString("N")+".json");
@@ -800,7 +918,7 @@ internal static class FishingTests
                 var pose=rod.FloatPose(day,age);
                 high=Math.Max(high,pose.Bend); low=Math.Min(low,pose.Bend);
                 left=Math.Min(left,pose.Foot.X); right=Math.Max(right,pose.Foot.X);
-                Assert(pose.RodEnd.Y<pose.Foot.Y-16 && pose.Foot.X>1000 && pose.Foot.X<1218,"line endpoints");
+                Assert(pose.RodEnd.Y>pose.Foot.Y+16 && pose.RodEnd.Y<804 && pose.Foot.X>1000 && pose.Foot.X<Motion.Tip.X-45,"line endpoints");
             }
             Assert(high>22 && low<6 && right-left>29,"fight and rest minute "+minute);
         }

@@ -11,6 +11,17 @@ using System.Windows.Forms;
 internal sealed class View : Form
 {
     private Bitmap cache;
+    internal Action<Bitmap> NextBanner;
+    internal static Bitmap OfflineBanner(Sky scene)
+    {
+        using(var frame=MakeFrame(new Size(808,454),scene,false,0))
+        {
+            using(var g=Graphics.FromImage(frame))
+                new Motion(52){Fishing=false,Enabled=false}.Draw(g,frame.Size,scene,1);
+            return frame.Clone(Landscape.Horizon(frame.Size),frame.PixelFormat);
+        }
+    }
+    private Sky cachedSky;
     private GpuScene gpu;
     // WS_EX_LAYERED and CS_OWNDC are mutually exclusive. Keep WGL on
     // a private invisible window when Explorer composites our child.
@@ -51,7 +62,7 @@ internal sealed class View : Form
     internal readonly Rectangle Monitor;
     internal int Painted;
     internal bool Paused { get; private set; }
-    private bool coveredOnce;
+    private bool coveredOnce,wasCasting;
     internal bool Terminal { get; private set; }
     internal bool Saving { get; private set; }
     internal RenderQuality Quality { get; private set; }
@@ -145,6 +156,7 @@ internal sealed class View : Form
                 }
                 if (cache != null) cache.Dispose();
                 cache = frame;
+                cachedSky=requested;
                 Invalidate();
                 break;
             }
@@ -169,8 +181,9 @@ internal sealed class View : Form
         time = seconds;
         Animation.Enabled = animals;
         Animation.Update(seconds, sky);
-        if (gpu != null || old != Animation.Current) Invalidate();
+        if (gpu != null || old != Animation.Current || Animation.Casting || wasCasting) Invalidate();
         else Invalidate(Animation.Dirty(ClientSize, sky));
+        wasCasting=Animation.Casting;
         return nextFrame-seconds;
     }
 
@@ -181,7 +194,9 @@ internal sealed class View : Form
         {
             try
             {
-                gpu.Draw(sky, Animation, time, travel, Quality);
+                var banner=NextBanner;
+                NextBanner=null;
+                gpu.Draw(sky, Animation, time, travel, Quality,banner);
                 if(layered) gpu.Present(e.Graphics);
                 Painted++;
                 return;
@@ -199,6 +214,21 @@ internal sealed class View : Form
         if (rect.IsEmpty) return;
         e.Graphics.DrawImage(cache, rect, rect, GraphicsUnit.Pixel);
         Animation.Draw(e.Graphics, ClientSize, sky, time);
+        if(NextBanner!=null && cachedSky==sky)
+        {
+            var receive=NextBanner;
+            NextBanner=null;
+            var strip=new Bitmap(808,182);
+            var area=Landscape.Horizon(cache.Size);
+            using(var g=Graphics.FromImage(strip))
+            {
+                g.DrawImage(cache,new Rectangle(0,0,808,182),area,GraphicsUnit.Pixel);
+                g.ScaleTransform(808f/area.Width,182f/area.Height);
+                g.TranslateTransform(-area.X,-area.Y);
+                Animation.Draw(g,cache.Size,sky,time);
+            }
+            receive(strip);
+        }
         Painted++;
     }
 
@@ -278,6 +308,10 @@ internal sealed partial class Wallpaper : ApplicationContext
     private readonly WishingStars wishes=new WishingStars(new Random(Guid.NewGuid().GetHashCode()));
     private FishDialog fishingDialog;
     private CatchShow catchShow;
+    private int playedCast;
+    private double castStarted=double.NegativeInfinity,castAge=-1;
+    private readonly ToolStripMenuItem automaticCast=new ToolStripMenuItem {Tag="cast.auto"};
+    private readonly ToolStripMenuItem animateCast=new ToolStripMenuItem {Tag="cast.animation"};
     private readonly ToolStripMenuItem animateCatch=new ToolStripMenuItem {Tag="catch.switch"};
     private readonly ToolStripMenuItem previewCatch=new ToolStripMenuItem {Tag="catch.preview"};
     private int previewIndex;
@@ -337,6 +371,7 @@ internal sealed partial class Wallpaper : ApplicationContext
     private void LocalizeMenu()
     {
         LocalizeItems(menu.Items);
+        more.Text+="    v"+AppVersion.Number;
         graphicsMenu.Localize();
         language.DropDownItems[0].Text=Ui.S("app.system");
         foreach(ToolStripMenuItem item in language.DropDownItems) item.Checked=(string)item.Tag==Ui.Choice;
@@ -386,10 +421,18 @@ internal sealed partial class Wallpaper : ApplicationContext
     private void AddFishing()
     {
         fishingOptions.DropDownItems.AddRange(new ToolStripItem[] {
-            fishingMode, new ToolStripSeparator(), alerts, testAlert,
-            new ToolStripSeparator(), animateCatch, previewCatch
+            fishingMode, automaticCast, new ToolStripSeparator(), alerts, testAlert,
+            new ToolStripSeparator(), animateCast, animateCatch, previewCatch
         });
         enableFishing.Click+=delegate { if(!game.Enabled) fishingMode.PerformClick(); };
+        automaticCast.Click+=delegate {
+            game.ToggleCast(FishingGame.Now);
+            RefreshFishing(FishingGame.Now);
+        };
+        animateCast.Click+=delegate {
+            game.ToggleCastAnimation();
+            RefreshFishing(FishingGame.Now);
+        };
         animateCatch.Click+=delegate {
             game.ToggleAnimation();
             RefreshFishing(FishingGame.Now);
@@ -414,7 +457,10 @@ internal sealed partial class Wallpaper : ApplicationContext
             RefreshFishing(FishingGame.Now);
         };
         fishMenu.Click+=delegate { OpenFishing(0); };
-        quickLift.Click+=delegate { Lift(); };
+        quickLift.Click+=delegate {
+            if(game.Ready) { game.CastNow(FishingGame.Now); RefreshFishing(FishingGame.Now); }
+            else Lift();
+        };
         tray.MouseClick+=delegate(object sender,MouseEventArgs e) {
             if(game.Enabled && game.Data.Hook!=null && e.Button==MouseButtons.Left) Lift();
         };
@@ -437,16 +483,69 @@ internal sealed partial class Wallpaper : ApplicationContext
             return (Icon)loaded.Clone();
     }
 
+    private Sky dockSky, displayedSky;
+    private bool renderingBanner;
+    private long nextBanner;
+    private View bannerSource;
+
+    private void SetDockBanner(Sky requested,Bitmap picture)
+    {
+        if(closed || requested!=dockSky || fishingDialog==null || !fishingDialog.NeedsBanner)
+        {
+            picture.Dispose();
+            return;
+        }
+        displayedSky=requested;
+        fishingDialog.SetBanner(requested.Water,picture);
+    }
+
+    private async void RefreshBanner(long now)
+    {
+        if(desktop.Sleeping || fishingDialog==null || !fishingDialog.NeedsBanner || dockSky==null) return;
+        var requested=dockSky;
+        var source=requested==sky ? views.FirstOrDefault(v=>!v.Paused) : null;
+        // An obscured window may never receive WM_PAINT. Fall back after
+        // one refresh tick and never unpause a monitor for the dock.
+        if(bannerSource!=null && bannerSource.NextBanner!=null)
+        {
+            bannerSource.NextBanner=null;
+            source=null;
+        }
+        if(source!=null)
+        {
+            if(displayedSky==requested && now<nextBanner && now>=nextBanner-1000) return;
+            nextBanner=now+1000;
+            bannerSource=source;
+            source.NextBanner=picture=>SetDockBanner(requested,picture);
+            // The regular wallpaper loop supplies the frame without an extra repaint.
+            return;
+        }
+        if(displayedSky==requested || renderingBanner) return;
+        renderingBanner=true;
+        try
+        {
+            var image=await Task.Run(()=>View.OfflineBanner(requested));
+            SetDockBanner(requested,image);
+        }
+        catch(Exception error) { Debug.WriteLine(error); }
+        finally { renderingBanner=false; }
+    }
+
     private void OpenFishing(int page)
     {
         if(!game.Enabled) return;
         if(fishingDialog==null || fishingDialog.IsDisposed)
         {
-            fishingDialog=new FishDialog(game,Lift) { Icon=icon };
-            fishingDialog.FormClosed+=delegate {fishingDialog=null;};
+            fishingDialog=new FishDialog(game,Lift,SwitchWater) { Icon=icon };
+            fishingDialog.FormClosed+=delegate {
+                fishingDialog=null; displayedSky=null;
+                if(bannerSource!=null) bannerSource.NextBanner=null;
+                bannerSource=null;
+            };
         }
         fishingDialog.ShowPage(page);
         WeatherSettings.Present(fishingDialog);
+        RefreshBanner(FishingGame.Now);
     }
     private void Lift()
     {
@@ -513,12 +612,15 @@ internal sealed partial class Wallpaper : ApplicationContext
         fishingMode.Checked=game.Enabled;
         if(welcome!=null) welcome.SetFishing(game.Enabled);
         enableFishing.Visible=!game.Enabled;
-        fishingOptions.Visible=fishMenu.Visible=alerts.Visible=animateCatch.Visible=previewCatch.Visible=game.Enabled;
+        fishingOptions.Visible=fishMenu.Visible=alerts.Visible=automaticCast.Visible=animateCast.Visible=animateCatch.Visible=previewCatch.Visible=game.Enabled;
+        animateCast.Checked=game.Data.CastAnimation;
         animateCatch.Checked=game.Data.CatchAnimation;
         previewCatch.Enabled=game.Active && game.Data.Hook==null && catchShow==null;
         alerts.Checked=game.Data.Notify;
         bool biting=game.Active && game.Data.Hook!=null;
-        quickLift.Visible=biting;
+        automaticCast.Checked=!game.Data.ManualCast;
+        quickLift.Visible=biting || game.Ready;
+        if(game.Ready) quickLift.Text=Ui.S("cast.go");
         if (!verify && biteAlerts!=null) biteAlerts.Sync(now);
         testAlert.Visible=game.Enabled;
         testAlert.Enabled=game.Active && game.Data.Notify && !biting && biteAlerts!=null && !biteAlerts.Testing;
@@ -528,12 +630,30 @@ internal sealed partial class Wallpaper : ApplicationContext
             tray.Text=String.Format(Ui.S("tray.bite"),game.Countdown(now));
         }
         else tray.Text=trayLabel;
-        if(fishingDialog!=null) fishingDialog.Redraw();
+        if(fishingDialog!=null) { fishingDialog.Redraw(); RefreshBanner(now); }
     }
+    private void UpdateCastClock(double seconds)
+    {
+        // One monotonic cast clock for every display. Let the landing finish first.
+        if(!game.Data.CastAnimation || !game.Enabled || game.Data.Due==0 || game.Data.Hook!=null || desktop.Sleeping || graphics.WallpaperOff)
+        {
+            playedCast=game.CastNumber;
+            castStarted=double.NegativeInfinity;
+        }
+        else if(playedCast!=game.CastNumber && catchShow==null)
+        {
+            playedCast=game.CastNumber;
+            castStarted=seconds;
+        }
+        castAge=seconds-castStarted;
+    }
+
     private void UpdateBite(long now, Motion motion)
     {
         var c=game.Data.Hook;
         motion.Fishing=game.Enabled;
+        motion.LineOut=game.Data.Due>0 && playedCast==game.CastNumber;
+        motion.CastAge=castAge;
         motion.Gear=game.Data.EquippedTools;
         motion.Bait=game.Data.Bait;
         motion.FloatIndex=game.Data.FloatIndex;
@@ -630,10 +750,10 @@ internal sealed partial class Wallpaper : ApplicationContext
         {
             // The verification instance never touches the user's fishing save.
             fishingMode.PerformClick();
-            bool hidden=!game.Enabled && !fishMenu.Available && !animateCatch.Available && !previewCatch.Available && !alerts.Available && !testAlert.Available && !quickLift.Available &&
+            bool hidden=!game.Enabled && !fishMenu.Available && !animateCast.Available && !animateCatch.Available && !previewCatch.Available && !alerts.Available && !testAlert.Available && !quickLift.Available &&
                 views.All(v=>!v.Animation.Fishing);
             fishingMode.PerformClick();
-            bool visible=game.Enabled && fishMenu.Available && animateCatch.Available && previewCatch.Available && alerts.Available && testAlert.Available &&
+            bool visible=game.Enabled && fishMenu.Available && animateCast.Available && animateCatch.Available && previewCatch.Available && alerts.Available && testAlert.Available &&
                 views.All(v=>v.Animation.Fishing);
             report.Add("fishing hidden="+hidden+" restored="+visible);
             if(!hidden || !visible) Environment.ExitCode=1;
@@ -663,6 +783,16 @@ internal sealed partial class Wallpaper : ApplicationContext
         WeatherSettings.Present(sceneDialog);
     }
 
+    private bool SwitchWater(WaterScene water)
+    {
+        if(!game.Active || game.Data.Hook!=null || !game.Data.Unlocked(water)) return false;
+        // Save just the fishing spot. Keep any unconfirmed clock/weather edits in the preview.
+        var next=new SceneOptions { Water=water, Minute=saved.Minute, Weather=saved.Weather, Season=saved.Season };
+        if(!SaveScene(next)) return false;
+        if(sceneDialog!=null) sceneDialog.SelectWater(water);
+        return true;
+    }
+
     private bool SaveScene(SceneOptions value)
     {
         game.Advance(FishingGame.Now);
@@ -671,7 +801,7 @@ internal sealed partial class Wallpaper : ApplicationContext
             RefreshFishing(FishingGame.Now);
             return false;
         }
-        try { value.Save(scenePath); }
+        try { if(!verify) value.Save(scenePath); }
         catch (Exception e)
         {
             if (!(e is IOException || e is UnauthorizedAccessException)) throw;
@@ -704,6 +834,9 @@ internal sealed partial class Wallpaper : ApplicationContext
         }
         else game.Water=water;
         sky = new Sky(instant, observer, conditions, scene.Season, !scene.Minute.HasValue, scene.Water);
+        // Keep an unsaved map preview out of the active fishing spot.
+        dockSky=sky.Water==game.Water.Scene ? sky :
+            new Sky(instant,observer,conditions,scene.Season,!scene.Minute.HasValue,game.Water.Scene);
         if (sceneDialog != null) sceneDialog.RefreshClock();
         restore.Visible = !scene.Automatic || !saved.Automatic;
         string place = weather.City == null ? Ui.S("app.local") : weather.City.name;
@@ -754,6 +887,7 @@ internal sealed partial class Wallpaper : ApplicationContext
 
     private void Detach()
     {
+        bannerSource=null;
         foreach(View v in views) v.Dispose();
         views.Clear();
         host=null;
@@ -920,9 +1054,10 @@ internal sealed partial class Wallpaper : ApplicationContext
         wishes.Step(game,now,seconds,clear && views.Any(v=>!v.Paused));
         game.Advance(now);
         if(revision!=game.Revision || now>=nextFishUi || now<nextFishUi-1000) RefreshFishing(now);
+        UpdateCastClock(seconds);
         if(desktop.Sleeping || graphics.WallpaperOff) { timer.Interval=250; return; }
         double age=clear && game.Active ? wishes.Age(seconds) : double.PositiveInfinity;
-        bool sharedMotion = age<2.25 || Motion.Falling(sky) || (game.Active && game.Data.Hook!=null);
+        bool sharedMotion = castAge<Motion.CastDuration || age<2.25 || Motion.Falling(sky) || (game.Active && game.Data.Hook!=null);
         double delay=.2;
         foreach (View v in views)
         {

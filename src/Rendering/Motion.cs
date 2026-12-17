@@ -108,7 +108,7 @@ internal sealed class Motion
                 g.DrawLine(shimmer, x, y, x + 1 + 10 * (float)noise[i + 445], y);
             }
         }
-        if (!gpu) FloatOnLake(g, sky, t);
+        if (!gpu || Casting) FloatOnLake(g, sky, t, gpu);
         if (sky.Weather != null && sky.Weather.Rain)
         {
             using (var ring = new Pen(Color.White, 0.4f))
@@ -145,26 +145,98 @@ internal sealed class Motion
     }
 
     // Projected from the same seated camera as the rod in shore.py.
-    internal static readonly PointF Tip = new PointF(1218,639);
+    internal static readonly PointF Tip = new PointF(1219,748);
+    static double Range(WaterScene water)
+    {
+        switch(water)
+        {
+            case WaterScene.Stream: return 7.75;
+            case WaterScene.River: return 7.95;
+            case WaterScene.Sea: return 11.6;
+            default: return 8.2;
+        }
+    }
     internal static PointF Bobber(Sky sky, double t)
     {
         double wave=Math.Sin(2.4*t)+.46*Math.Sin(3.81*t);
         bool storm=sky.Weather!=null && sky.Weather.weather_code>=95;
-        return new PointF((float)(1126.15+2.2*Math.Sin(.91*t)),
-            (float)(724.71+wave*(1.05+.45*sky.Wind+(storm ? .74 : 0))));
+        double z=Range(sky.Water), x=sky.Water==WaterScene.Sea ? 1.03 : .86;
+        return new PointF((float)(960+1080*x/z+2.2*Math.Sin(.91*t)),
+            (float)(572.4+1188/z+wave*(1.05+.45*sky.Wind+(storm ? .74 : 0))));
     }
 
     internal bool Fishing=true;
     internal int Gear, Bait, FloatIndex;
     internal int Rig { get { return Fishing ? (Bait<<15)|(Gear & ~Tackle.Mask(Tackle.Probe)) : 0; } }
     internal int FloatRow { get { return Tackle.Model(Gear,Tackle.Probe); } }
+    internal int SpriteRow(Sky sky) { return FloatRow+(sky.Water==WaterScene.Sea ? 4 : 0); }
     internal double BiteAge=-1, Pull=1;
     internal int BiteSeed;
+    internal bool LineOut=true;
+    internal double CastAge=-1;
+    internal const double Release=.74, Impact=1.54, CastDuration=2.72;
+    internal bool Casting { get { return Fishing && LineOut && BiteAge<0 && CastAge>=0 && CastAge<CastDuration; } }
+    internal static readonly PointF Grip=new PointF(1710,944);
     internal struct Pose
     {
-        internal PointF Foot;
-        internal float Depth, Lean, Tension, Wake, Bend;
-        internal PointF RodEnd { get { return new PointF(Tip.X,Tip.Y+Bend); } }
+        internal PointF Foot, Hand;
+        internal float Depth, Lean, Tension, Wake, Bend, Angle, Tilt;
+        internal PointF RodEnd
+        {
+            get
+            {
+                double c=Math.Cos(Angle),s=Math.Sin(Angle);
+                float x=Tip.X-Grip.X,y=Tip.Y+Bend-Grip.Y;
+                return new PointF(Hand.X+(float)(x*c-y*s),Hand.Y+(float)(y*c+x*s));
+            }
+        }
+    }
+    // Lift clear of both rests, then load the tip as the hand reverses direction.
+    // The residual vibration dies out before the blank returns to its supports.
+    static void Swing(ref Pose p,double age)
+    {
+        double up=Sky.Ease(age/.52), forward=Sky.Ease((age-.49)/.36), rest=Sky.Ease((age-1.03)/.91);
+        double raised=up-rest, pulse=Math.Max(0,age-.68);
+        p.Hand=new PointF(Grip.X+(float)(32*up-55*forward+23*rest),Grip.Y-(float)(85*raised+24*(forward-rest)));
+        p.Angle=(float)(.67*up-.35*forward-.32*rest);
+        p.Bend=(float)((33*Math.Sin(Math.PI*up)-47*Math.Sin(Math.PI*forward)+
+            29*Math.Exp(-5*pulse)*Math.Sin(21*pulse))*(1-rest));
+    }
+    static PointF Pendant(Pose p,double age)
+    {
+        var tip=p.RodEnd;
+        double extend=Sky.Ease(age/.36);
+        return new PointF(tip.X+(float)(extend*(18-80*Sky.Ease((age-.48)/.26))),
+            tip.Y+(float)(extend*(176-16*Sky.Ease((age-.53)/.21))));
+    }
+    static void Throw(ref Pose p,double age,double far)
+    {
+        Swing(ref p,age);
+        if(age<Release)
+        {
+            p.Foot=Pendant(p,age);
+            p.Tilt=(float)(-.12*Sky.Ease(age/.4)+.57*Sky.Ease((age-.5)/.24));
+            return;
+        }
+        if(age<Impact)
+        {
+            // Project a ballistic flight in metres through the same camera as shore.py.
+            var pose=new Pose();
+            Swing(ref pose,Release);
+            var start=Pendant(pose,Release);
+            const double near=4.4, focal=1080, horizon=572.4;
+            double u=(age-Release)/(Impact-Release),z=near+(far-near)*u;
+            double x=(start.X-960)*near*(1-u)+(p.Foot.X-960)*far*u;
+            double y=(start.Y-horizon)*near*(1-u)+(p.Foot.Y-horizon)*far*u-
+                .5*9.81*focal*(age-Release)*(Impact-age);
+            p.Foot=new PointF(960+(float)(x/z),(float)(horizon+y/z));
+            p.Tilt=(float)(.45+.84*Sky.Ease(u));
+            return;
+        }
+        double dt=age-Impact;
+        p.Wake=(float)(dt/(CastDuration-Impact));
+        p.Depth=(float)(21*Math.Exp(-4.1*dt)*Math.Sin(17*dt));
+        p.Tilt=(float)(1.29*Math.Exp(-5.2*dt)*Math.Cos(11*dt));
     }
     // Step response of an underdamped spring. Each short tug has a release,
     // so the float resurfaces with a small overshoot, then settles.
@@ -175,7 +247,8 @@ internal sealed class Motion
     }
     internal Pose FloatPose(Sky sky,double t)
     {
-        var p=new Pose { Foot=Bobber(sky,t), Lean=(float)(.049*Math.Sin(t*2.4)+.03*sky.Wind), Wake=-1 };
+        var p=new Pose { Hand=Grip, Foot=Bobber(sky,t), Lean=(float)(.049*Math.Sin(t*2.4)+.03*sky.Wind), Wake=-1 };
+        if(Casting) { Throw(ref p,CastAge,Range(sky.Water)); return p; }
         if(!Fishing || BiteAge<0 || BiteAge>=FishingGame.WindowSeconds) return p;
         double a=BiteAge, down=0,slide=0,lean=0,force=0;
         double k=BiteSeed*.731;
@@ -217,8 +290,8 @@ internal sealed class Motion
     }
 
     // A flexible cantilever anchored just beyond the first support. The top
-    // segment of the software-rendered rod is removed from the cached scenery.
-    private void Rod(Graphics g, Pose p, double light)
+    // segment follows the same displacement curve as the OpenGL rod.
+    private void Rod(Graphics g, Pose p, double light,bool sea)
     {
         int model=Tackle.Model(Gear,Tackle.Rod);
         Color paint=model==2 ? Color.FromArgb(135,81,40) : model==3 ? Color.FromArgb(128,35,31) :
@@ -230,13 +303,13 @@ internal sealed class Motion
         using(var silk=new Pen(Color.FromArgb((int)(40+95*light),210,237,233),.75f))
         {
             body.StartCap=body.EndCap=LineCap.Round;
-            PointF previous=new PointF(), guide=p.RodEnd;
+            PointF previous=new PointF(), guide=new PointF(Tip.X,Tip.Y+p.Bend);
             for(int i=0;i<=40;i++)
             {
                 float t=i/40f, u=1-t;
                 float bend=p.Bend*u*u*(1+.5f*t);
-                float x=1218+182*t;
-                float y=634+89*t+30*t*t-9*t*t*t+bend;
+                float x=Tip.X+(1400-Tip.X)*t;
+                float y=744+35*t+53*t*t-21*t*t*t+bend;
                 var q=new PointF(x,y);
                 if(i>0)
                 {
@@ -244,10 +317,15 @@ internal sealed class Motion
                     g.DrawLine(body,previous,q);
                     g.DrawLine(rim,previous.X,previous.Y-body.Width*.24f,x,y-body.Width*.24f);
                 }
-                if(i==0 || i==4 || i==10 || i==19 || i==31 || i==40)
+                if(!sea && i==0)
+                {
+                    using(var knot=new Pen(Color.Firebrick,2))
+                        g.DrawLine(knot,guide,q);
+                }
+                if(sea && (i==0 || i==4 || i==10 || i==19 || i==31 || i==40))
                 {
                     float r=1.4f+2*t;
-                    var eye=new PointF(x,y+5+10*t*t);
+                    var eye=new PointF(x,y+4+11*t*t);
                     g.DrawLine(silk,guide,eye);
                     body.Width=1.2f;
                     g.DrawLine(body,x,y,x,eye.Y-r);
@@ -258,31 +336,78 @@ internal sealed class Motion
             }
         }
     }
-    private void FloatOnLake(Graphics g, Sky sky, double t)
+    private void FloatOnLake(Graphics g, Sky sky, double t,bool gpu)
     {
         if(!Fishing) return;
         var state=g.Save();
         g.ScaleTransform(1000f/1920,420f/1080);
         Pose p=FloatPose(sky,t);
-        Rod(g,p,sky.Light);
+        if(!gpu)
+        {
+            var local=g.Save();
+            g.TranslateTransform(p.Hand.X,p.Hand.Y);
+            g.RotateTransform(p.Angle*180f/(float)Math.PI);
+            g.TranslateTransform(-Grip.X,-Grip.Y);
+            using(var shade=new ImageAttributes())
+            {
+                shade.SetColorMatrix(Landscape.BankTint(sky,Landscape.Overcast(sky.Weather)));
+                TackleArt.DrawGrip(g,Gear,sky.Water==WaterScene.Sea,shade);
+            }
+            Rod(g,p,sky.Light,sky.Water==WaterScene.Sea);
+            g.Restore(local);
+        }
+        if(!LineOut) {g.Restore(state);return;}
         float x=p.Foot.X, y=p.Foot.Y;
-        float h=Math.Max(0,15-p.Depth),end=x+h*p.Lean;
         int brightness=(int)(68+187*sky.Light);
         using (var thread=new Pen(Color.FromArgb(brightness/2,217,235,242),.9f))
         using (var tint=new ImageAttributes())
         {
-            float midX=(Tip.X+end)*.5f+4*(1-p.Tension), midY=(p.RodEnd.Y+y-h)*.5f;
-            g.DrawBezier(thread,Tip.X,p.RodEnd.Y,midX,midY,midX,midY,end,y-h);
+            // Bottom-attached float. The line meets the water below the antenna.
+            PointF end=p.RodEnd;
+            bool flying=Casting && CastAge<Impact;
+            float sag=flying ? (float)(6+38*Math.Sin(Math.PI*Sky.Ease((CastAge-Release)/(Impact-Release)))) : 10*(1-p.Tension);
+            if(Casting) thread.Width=1.35f;
+            g.DrawBezier(thread,end.X,end.Y,(2*end.X+x)/3,(2*end.Y+y)/3+sag,
+                (end.X+2*x)/3,(end.Y+2*y)/3+sag,x,y);
             var body=g.Save();
-            g.SetClip(new RectangleF(x-24,y-28,48,28),CombineMode.Intersect);
+            if(!flying) g.SetClip(new RectangleF(x-28,y-36,56,36),CombineMode.Intersect);
             float lum=brightness/255f;
             tint.SetColorMatrix(new ColorMatrix {Matrix00=lum,Matrix11=lum,Matrix22=lum});
             g.TranslateTransform(x,y);
-            using(var tilt=new Matrix(1,0,-p.Lean,1,0,p.Depth)) g.MultiplyTransform(tilt);
+            if(Casting)
+            {
+                g.TranslateTransform(0,p.Depth);
+                g.RotateTransform(p.Tilt*180f/(float)Math.PI);
+                float size=(float)(1+.42*(1-Sky.Ease((CastAge-Release)/(Impact-Release))));
+                g.ScaleTransform(size,size);
+            }
+            else using(var tilt=new Matrix(1,0,-p.Lean,1,0,p.Depth)) g.MultiplyTransform(tilt);
             g.InterpolationMode=InterpolationMode.Bilinear;
             g.DrawImage(TackleArt.Floats,new Rectangle(-10,-17,20,20),
-                FloatIndex*32,FloatRow*32,32,32,GraphicsUnit.Pixel,tint);
+                FloatIndex*32,SpriteRow(sky)*32,32,32,GraphicsUnit.Pixel,tint);
+            if(flying)
+            {
+                g.DrawLine(thread,0,1,0,11);
+                g.FillEllipse(Brushes.SandyBrown,-1.8f,10,3.6f,3.6f);
+            }
             g.Restore(body);
+            if(flying) { g.Restore(state); return; }
+            if(Casting)
+            {
+                // Droplets fall back into the same expanding rings as the float.
+                double dt=CastAge-Impact;
+                for(int i=0;i<12;i++)
+                {
+                    double life=.22+.042*(i%5),u=dt/life;
+                    if(u>=1) continue;
+                    float dx=(float)((i%2==0 ? 1 : -1)*(12+i*2.4)*u);
+                    float dy=(float)(-540*dt*(life-dt)+3*u*Math.Sin(i*2.3));
+                    thread.Color=Color.FromArgb((int)(brightness*(1-u)),221,246,250);
+                    thread.Width=1.3f+(i%3)*.39f;
+                    g.DrawLine(thread,x+dx,y+dy,x+dx*.94f,y+dy+(float)(2.8-5.6*u));
+                }
+                thread.Width=1.4f;
+            }
             float progress=p.Wake<0 ? (float)(t*.41%1) : p.Wake;
             float r=5+progress*(p.Wake<0 ? 17 : 44);
             thread.Color=Color.FromArgb((int)(brightness*(p.Wake<0 ? .42 : .93)*(1-progress)),227,245,250);

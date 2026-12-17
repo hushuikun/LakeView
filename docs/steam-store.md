@@ -14,7 +14,7 @@ A flock of birds crosses the lake. Your float dips, the rod bends, and a small c
 
 **Fish between other things**
 
-Your first cast is automatic. A bite takes anywhere from ten minutes to ten hours in real time. Close the fishing panel and get on with your day. When a fish bites, click the alert or the tray icon to reel it in. Miss it and the next cast starts automatically. You can switch off alerts and the full-screen catch animation separately.
+Your first cast is automatic. A bite takes anywhere from ten minutes to ten hours in real time. Close the fishing panel and get on with your day. When a fish bites, click the alert or the tray icon to reel it in. Auto-cast starts the next cast after a catch or escape. Switch it off to cast by hand. You can switch off alerts and the full-screen catch animation separately.
 
 **Follow the water**
 
@@ -22,7 +22,7 @@ Start on a mountain lake. Fill your field guide to open a wooded stream, a wide 
 
 **Choose your tackle**
 
-Try a different bait for a new species, or sell your catch for in-game coins. Mix and match rods, reels, floats, rod rests and keepnets. Make a catch card to save as a PNG or copy to your clipboard. Your city and coordinates stay off the card.
+Try a different bait for a new species, or sell your catch for in-game coins. Use a fixed-line pole inland and a spinning reel at sea. Your gear and bonuses carry over between waters. Make a catch card to save as a PNG or copy to your clipboard. Your city and coordinates stay off the card.
 
 **Make the view yours**
 
@@ -42,7 +42,7 @@ The game runs in the Windows system tray. Turn off the live wallpaper to keep fi
 
 **忙里偷闲，等一条鱼**
 
-启动后自动抛竿，关掉钓台也能继续等。每竿按真实时间等待 10 分钟到 10 小时。鱼咬钩后，点提醒卡片或托盘图标就能提竿。错过了，鱼会逃走，下一竿自动抛出。提醒和全屏收鱼动画可以分别关闭。
+启动后自动抛竿，关掉钓台也能继续等。每竿按真实时间等待 10 分钟到 10 小时。鱼咬钩后，点提醒卡片或托盘图标就能提竿。收鱼或跑鱼后默认自动抛下一竿，也可切换为手动抛竿。提醒和全屏收鱼动画可以分别关闭。
 
 **沿着水岸，慢慢走到海边**
 
@@ -50,7 +50,7 @@ The game runs in the Windows system tray. Turn off the live wallpaper to keep fi
 
 **给下一竿换套装备**
 
-根据鱼的偏好挑选鱼饵，卖出鱼获换取湖币，自由搭配鱼竿、线轮、浮漂、支撑杆和鱼护。遇到舍不得卖的那一尾，可以把它做成分享卡，复制或保存为 PNG。卡片会隐藏城市和坐标。
+根据鱼的偏好挑选鱼饵，卖出鱼获换取湖币，淡水用手竿守漂，海边自动换成矶竿。已购装备和加成通用。遇到舍不得卖的那一尾，可以把它做成分享卡，复制或保存为 PNG。卡片会隐藏城市和坐标。
 
 **把喜欢的时刻留在桌面**
 
@@ -70,7 +70,7 @@ The game runs in the Windows system tray. Turn off the live wallpaper to keep fi
 
 **忙裡偷閒，等一條魚**
 
-啟動後自動拋竿，關閉釣台也能繼續等。每竿依現實時間等待 10 分鐘到 10 小時。魚上鉤後，點一下提醒卡片或系統匣圖示就能提竿。錯過了，魚會逃走，下一竿自動拋出。提醒和全螢幕收魚動畫可以分別關閉。
+啟動後自動拋竿，關閉釣台也能繼續等。每竿依現實時間等待 10 分鐘到 10 小時。魚上鉤後，點一下提醒卡片或系統匣圖示就能提竿。收魚或跑魚後預設自動拋下一竿，也可切換成手動拋竿。提醒和全螢幕收魚動畫可以分別關閉。
 
 **沿著水岸，慢慢走到海邊**
 
@@ -78,7 +78,7 @@ The game runs in the Windows system tray. Turn off the live wallpaper to keep fi
 
 **替下一竿換套裝備**
 
-依照魚的喜好挑選魚餌，賣出漁獲換取湖幣，自由搭配釣竿、捲線器、浮標、支撐竿和魚護。遇到捨不得賣的那一尾，可以做成分享卡，複製或另存為 PNG。卡片會隱藏城市和座標。
+依照魚的喜好挑選魚餌，賣出漁獲換取湖幣，淡水用手竿守標，海邊自動換成磯竿。已購裝備和加成共用。遇到捨不得賣的那一尾，可以做成分享卡，複製或另存為 PNG。卡片會隱藏城市和座標。
 
 **把喜歡的時刻留在桌面**
 
