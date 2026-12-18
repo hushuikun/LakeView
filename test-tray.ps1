@@ -22,7 +22,7 @@ try {
         'src\Weather\Cities.cs','src\Weather\ForecastModel.cs','src\Weather\WindowsLocation.cs','src\Weather\WeatherDialog.cs',
         'tests\TrayTests.cs','src\Fishing\Fishing.cs','src\Fishing\TackleArt.cs','src\Fishing\FishDialog.cs','src\Fishing\CatchCard.cs',
         'src\Weather\DesktopWeather.cs','src\Weather\WeatherSettings.cs',
-        'src\App\SceneOptions.cs','src\App\SceneDialog.cs'
+        'src\App\SceneOptions.cs','src\App\SceneDialog.cs','src\App\SettingsDialog.cs'
     )
     & $compiler @options @sources
     if ($LASTEXITCODE) { throw 'Tray tests did not compile' }
@@ -30,7 +30,7 @@ try {
     $cases = @('offscreen')
     if ($Interactive) {
         $modes += 'Normal'
-        $cases = @('weather','welcome','scene','fish','alert','permission','language','panels')
+        $cases = @('weather','welcome','scene','settings','fish','alert','permission','language','panels')
     }
     foreach ($mode in $modes) {
         foreach ($kind in $cases) {

@@ -133,10 +133,10 @@ internal sealed partial class Wallpaper
             d.LegacyStage=1;
             d.Wishes=1;
             app.saved=app.scene=new SceneOptions { Minute=417, Weather=WeatherChoice.Cloudy, Season=SeasonChoice.Spring };
-            using(var panel=new SceneDialog(app.weather,app.saved,d,x=>{app.scene=x; app.UpdateSky();},app.SaveScene))
+            using(var panel=new SettingsDialog(app.weather,app.saved,d,x=>{app.scene=x; app.UpdateSky();},app.SaveScene))
             {
                 app.sceneDialog=panel;
-                panel.Controls.OfType<TrackBar>().Single().Value=600;
+                panel.Scene.Controls.OfType<TrackBar>().Single().Value=600;
                 RequireRecovery(app.SwitchWater(WaterScene.Stream) && app.game.Water.Scene==WaterScene.Stream &&
                     app.saved.Water==WaterScene.Stream && app.saved.Minute==417 && app.saved.Weather==WeatherChoice.Cloudy &&
                     app.saved.Season==SeasonChoice.Spring && app.scene.Minute==600 && app.scene.Water==WaterScene.Stream &&
@@ -313,8 +313,16 @@ internal sealed partial class Wallpaper
         RequireRecovery(desktop.PendingCommand==null,"ignore unknown activation");
         Signal(DesktopEvents.ActivateMessage,0);
         Pump();
-        RequireRecovery(sceneDialog!=null && sceneDialog.Visible,"second launch opens customization");
+        RequireRecovery(fishingDialog!=null && fishingDialog.Visible,"second launch opens fishing dock while enabled");
+        fishingDialog.Close();
+        fishingMode.PerformClick();
+        RequireRecovery(!game.Enabled && fishingDialog==null,"disable fishing mode");
+        Signal(DesktopEvents.ActivateMessage,0);
+        Pump();
+        RequireRecovery(sceneDialog!=null && sceneDialog.Visible,"second launch opens customization while fishing disabled");
         sceneDialog.Close();
+        fishingMode.PerformClick();
+        RequireRecovery(game.Enabled,"restore fishing mode");
         var zero=IntPtr.Zero;
         var wc=new WindowClass{instance=GetModuleHandle(null),name="WorkerW",
             proc=GetProcAddress(GetModuleHandle("user32.dll"),"DefWindowProcW")};
@@ -396,7 +404,7 @@ internal sealed partial class Wallpaper
         }
     }
 
-    const string normalMenu="tray.fish tray.scene tray.weather - tray.fishingOptions tray.more - tray.quit";
+    const string normalMenu="tray.fish tray.settings - tray.fishingOptions tray.more - tray.quit";
     void ExerciseTray()
     {
         string original=Ui.Choice;
@@ -412,7 +420,7 @@ internal sealed partial class Wallpaper
                 language.DropDownItems.Cast<ToolStripMenuItem>().Single(i=>i.Checked).Tag.ToString()==code,"tray languages");
         }
         fishingMode.PerformClick();
-        CheckMenu("tray.scene tray.weather - tray.more - tray.quit","disabled");
+        CheckMenu("tray.settings - tray.more - tray.quit","disabled");
         RequireRecovery(enableFishing.Available && enableFishing.OwnerItem==more,"enable inside settings");
         enableFishing.PerformClick();
         RequireRecovery(game.Enabled && !enableFishing.Available && !quickLift.Available,"restore fishing");

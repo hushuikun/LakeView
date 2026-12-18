@@ -10,7 +10,7 @@ internal sealed class SceneDialog : Form
         Format = DateTimePickerFormat.Custom, CustomFormat = "HH:mm", ShowUpDown = true };
     private readonly TrackBar slider = new TrackBar {
         Minimum = 0, Maximum = 1439, TickFrequency = 180, LargeChange = 60, SmallChange = 1, AutoSize = false };
-    private readonly Button[] weatherButtons, seasonButtons, waterButtons;
+    private readonly Button[] weatherButtons, seasonButtons;
     private WaterScene waterChoice;
     private readonly FishingSave progress;
     private readonly Label notice;
@@ -21,27 +21,34 @@ internal sealed class SceneDialog : Form
     private WeatherChoice weatherChoice;
     private SeasonChoice seasonChoice;
     private bool changing;
+    internal Action CloseRequested;
 
     internal SceneDialog(DesktopWeather weather, SceneOptions initial, FishingSave progress,
-        Action<SceneOptions> preview, Func<SceneOptions, bool> save)
+        Action<SceneOptions> preview, Func<SceneOptions, bool> save, bool embed = false)
     {
         this.weather = weather;
         this.progress = progress;
         this.preview = preview;
         this.save = save;
         SuspendLayout();
-        AutoScaleDimensions = new SizeF(96, 96);
-        AutoScaleMode = AutoScaleMode.Dpi;
+        if (embed)
+        {
+            TopLevel = false;
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            AutoScroll = false;
+        }
+        AutoScaleMode = AutoScaleMode.None;
         Text = Ui.S("scene.title");
         Font = new Font(Ui.FontName, 10F);
         ForeColor = Ink;
         BackColor = PanelTheme.Paper;
-        ClientSize = new Size(482, 540);
+        ClientSize = new Size(482, 467);
         StartPosition = FormStartPosition.CenterScreen;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
+        if (!embed) FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
-        AutoScroll = true;
-        Load+=delegate { PanelTheme.Fit(this,Screen.FromPoint(Cursor.Position).WorkingArea); };
+        if (!embed) AutoScroll = true;
+        if (!embed) Load += delegate { PanelTheme.Fit(this, Screen.FromPoint(Cursor.Position).WorkingArea); };
 
         Caption("scene.time", 24, 19, 68, true);
         city = Caption("", 96, 19, 362, false);
@@ -71,25 +78,15 @@ internal sealed class SceneDialog : Form
             Changed();
         });
 
-        Caption("scene.water", 24, 366, 200, true);
-        waterButtons = Choices(SceneOptions.WaterNames, 4, 401, i=>SelectWater((WaterScene)i));
-        // Display in unlock order without changing the persisted enum values.
-        int left=waterButtons[1].Left;
-        waterButtons[1].Left=waterButtons[2].Left;
-        waterButtons[2].Left=left;
-        int first=waterButtons[0].TabIndex;
-        waterButtons[(int)WaterScene.Stream].TabIndex=first+1;
-        waterButtons[(int)WaterScene.River].TabIndex=first+2;
-        waterButtons[(int)WaterScene.Sea].TabIndex=first+3;
-        notice=Caption("",24,447,434,false);
-        var reset = MakeButton("scene.reset", 24, 483, 148);
-        var cancel = MakeButton("scene.cancel", 260, 483, 90);
-        var apply = MakeButton("scene.save", 358, 483, 100);
+        notice=Caption("",24,374,434,false);
+        var reset = MakeButton("scene.reset", 24, 410, 148);
+        var cancel = MakeButton("scene.cancel", 260, 410, 90);
+        var apply = MakeButton("scene.save", 358, 410, 100);
         PanelTheme.Style(apply, true);
         AcceptButton = apply;
         CancelButton = cancel;
-        cancel.Click += delegate { Close(); };
-        apply.Click += delegate { if (save(Read())) Close(); };
+        cancel.Click += delegate { Dismiss(); };
+        apply.Click += delegate { if (save(Read())) Dismiss(); };
         reset.Click += delegate { ShowValues(new SceneOptions { Water = waterChoice }); Changed(); };
 
         live.CheckedChanged += delegate {
@@ -110,6 +107,13 @@ internal sealed class SceneDialog : Form
         ApplyLanguage();
         ShowValues(initial);
         ResumeLayout(true);
+        PanelTheme.ScaleDpi(this);
+    }
+
+    private void Dismiss()
+    {
+        if (CloseRequested != null) CloseRequested();
+        else Close();
     }
 
     private Label Caption(string text, int x, int y, int width, bool heading)
@@ -178,19 +182,8 @@ internal sealed class SceneDialog : Form
 
     internal void RefreshWaters()
     {
-        bool fishing=progress.DisabledAt==0;
         if(progress.Hook!=null) waterChoice=progress.Hook.Scene;
-        for(int i=0;i<waterButtons.Length;i++)
-        {
-            var water=(WaterScene)i;
-            var button=waterButtons[i];
-            button.Text=SceneOptions.WaterNames[i];
-            button.Enabled=progress.Resolve(water)==water;
-            PanelTheme.Style(button,waterChoice==water);
-            if(!button.Enabled) button.BackColor=Color.FromArgb(228,235,235);
-            button.AccessibleDescription=Ui.S(progress.Unlocked(water) ? "scene.ready" : "scene.locked");
-        }
-        notice.Text=Ui.S(!fishing ? "scene.preview" : progress.Hook!=null ? "scene.hooked" : "scene.switch");
+        notice.Text=Ui.S("scene.preview");
     }
 
     internal void SelectWater(WaterScene water)

@@ -53,7 +53,7 @@ py -3 tools/steam-media-pack.py
 
 ## 给审核人员的英文说明草稿
 
-Four Seasons Fishing is a single-player idle fishing game that runs in the Windows system tray. On first launch, close the guide and press Win+D to see the animated desktop. Double-click the tray icon to open the fishing dock. The first cast is automatic. Bites take 10 minutes to 10 hours. Use the tray's Fishing options to preview the alert and catch animation without changing progression. Open Customize scene to try different seasons and weather. Other waters unlock through fishing.
+Four Seasons Fishing is a single-player idle fishing game that runs in the Windows system tray. On first launch, close the guide and press Win+D to see the animated desktop. Double-click the tray icon to open the fishing dock. The first cast is automatic. Bites take 10 minutes to 10 hours. Use the tray's Fishing options to preview the alert and catch animation without changing progression. Open Environment settings to try different seasons and weather or to search for a city. Other waters unlock through fishing.
 
 Turn off Live wallpaper under More settings to restore the usual desktop while fishing continues. Exit Four Seasons Fishing in the tray closes the game. If the separate CyberPlants companion is running, its plant is temporarily hidden while this wallpaper is active. Online weather is optional. No separate game account is required.
 

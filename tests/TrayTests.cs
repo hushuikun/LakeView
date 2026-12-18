@@ -13,6 +13,114 @@ internal static class TrayTests
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr handle,int index);
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+
+    // Real-DPI layout: labels used to autosize against the scaled font and
+    // overflow the dialog on 150% displays. Run with "realdpi".
+    static void PrintLayout(Form form,string name)
+    {
+        float factor;
+        using(var g=form.CreateGraphics()) factor=g.DpiX/96f;
+        Console.WriteLine("REALDPI {0} client={1} factor={2} font={3}",name,form.ClientSize,factor,form.Font.Size);
+        bool ok=true;
+        foreach(Control c in form.Controls)
+        {
+            if(!c.Visible) continue;
+            var text=c.Text.Replace("\n","\\n");
+            if(text.Length>18) text=text.Substring(0,18)+"…";
+            Console.WriteLine("  {0} bounds={1} font={2} autosize={3} {4}",
+                c.GetType().Name,c.Bounds,c.Font.Size,c is Label ? ((Label)c).AutoSize.ToString() : "-",text);
+            if(c is Label && !(c is LinkLabel) && !(c is CheckBox))
+            {
+                var label=(Label)c;
+                var need=TextRenderer.MeasureText(label.Text,label.Font,new Size(label.Width,10000),
+                    TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix);
+                if(need.Height>label.Height+2) { ok=false; Console.WriteLine("    CLIPPED needs {0}",need); }
+            }
+            if(c.Right>form.ClientSize.Width+1 || c.Bottom>form.ClientSize.Height+1)
+            {
+                ok=false; Console.WriteLine("    OUTSIDE client");
+            }
+        }
+        Require(ok,name+" real DPI layout");
+    }
+
+    static int RealDpiTest(DesktopWeather weather)
+    {
+        Ui.Select(null,"zh-CN");
+        var game=new FishingGame(null,new Random(31),FishingWater.At(null,DateTimeOffset.Now,SeasonChoice.Summer,null),FishingGame.Now);
+        SetProgress(game.Data,50,20,12,12);
+        var original=new SceneOptions();
+        using(var scene=new SceneDialog(weather,original,game.Data,x=>{},x=>true))
+        using(var form=new WeatherDialog(weather))
+        using(var guide=new WelcomeDialog(c=>{},()=>{},()=>{},true))
+        using(var settings=new SettingsDialog(weather,original,game.Data,x=>{},x=>true))
+        {
+            WeatherSettings.Present(scene);
+            Application.DoEvents();
+            Snapshot(scene,"realdpi-scene");
+            PrintLayout(scene,"scene");
+            WeatherSettings.Present(form);
+            Application.DoEvents();
+            Snapshot(form,"realdpi-weather");
+            PrintLayout(form,"weather");
+            WeatherSettings.Present(guide);
+            Application.DoEvents();
+            Snapshot(guide,"realdpi-welcome");
+            PrintLayout(guide,"welcome");
+            WeatherSettings.Present(settings);
+            Application.DoEvents();
+            Snapshot(settings,"realdpi-settings-scene");
+            settings.SelectTab(SettingsDialog.TabWeather);
+            Application.DoEvents();
+            Snapshot(settings,"realdpi-settings-weather");
+            settings.Close();
+            form.Close(); guide.Close(); scene.Close();
+        }
+        Console.WriteLine("PASS: real DPI layout");
+        return 0;
+    }
+    static int SettingsTest(DesktopWeather weather)
+    {
+        Ui.Select(null,"zh-CN");
+        var game=new FishingGame(null,new Random(33),FishingWater.At(null,DateTimeOffset.Now,SeasonChoice.Summer,null),FishingGame.Now);
+        SetProgress(game.Data,50,20,12,12);
+        var original=new SceneOptions(); var choice=original;
+        bool saved=false;
+        using(var dialog=new SettingsDialog(weather,original,game.Data,x=>choice=x,x=>{saved=true; return true;}))
+        {
+            WeatherSettings.Present(dialog);
+            Application.DoEvents();
+            Require(dialog.Visible && dialog.Text==Ui.S("settings.title"),"merged dialog visible");
+            Console.WriteLine("SETTINGS dialog={0} sceneVisible={1} sceneNative={2} weatherVisible={3} handle={4} sceneHandle={5} sceneBounds={6}",
+                dialog.Bounds,dialog.Scene.Visible,IsWindowVisible(dialog.Scene.Handle),dialog.WeatherTab.Visible,
+                dialog.Handle,dialog.Scene.Handle,dialog.Scene.Bounds);
+            Snapshot(dialog,"settings-scene");
+            Require(dialog.Scene != null && dialog.Scene.Visible,"scene tab shown");
+            Require(!dialog.WeatherTab.Visible,"weather tab hidden");
+            dialog.Scene.Controls.OfType<TrackBar>().Single().Value=1023;
+            Require(choice.Minute==1023,"scene preview works");
+            dialog.Scene.Controls.OfType<Button>().Single(b=>b.Text==Ui.S("scene.save")).PerformClick();
+            Application.DoEvents();
+            Require(saved && dialog.IsDisposed,"scene save closes merged dialog");
+        }
+        var original2=new SceneOptions();
+        using(var dialog=new SettingsDialog(weather,original2,game.Data,x=>{},x=>true,null,null,SettingsDialog.TabWeather))
+        {
+            WeatherSettings.Present(dialog);
+            Application.DoEvents();
+            Require(dialog.Visible && dialog.WeatherTab.Visible && !dialog.Scene.Visible,"weather tab opens by request");
+            Snapshot(dialog,"settings-weather");
+            var query=dialog.WeatherTab.Controls.OfType<TextBox>().Single();
+            Require(query.Height==dialog.WeatherTab.Controls.OfType<Button>().First(b=>b.Text==Ui.S("weather.search")).Height,"query aligned");
+            var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+            typeof(SettingsDialog).GetMethod("ProcessCmdKey",flags).Invoke(dialog,new object[]{new Message(),Keys.Escape});
+            Require(dialog.IsDisposed,"escape closes merged dialog");
+        }
+        Console.WriteLine("PASS: merged scene and weather settings");
+        return 0;
+    }
+
     // ContainsFocus is local to our UI thread even when another app owns the keyboard.
     private static void CheckCard(BiteCard card,IntPtr before)
     {
@@ -67,26 +175,14 @@ internal static class TrayTests
         item.PerformClick();
         ok &= Inspect<SceneDialog>("restore-hidden");
         Action<string> click = text => dialog.Controls.OfType<Button>().Single(b => b.Text == text).PerformClick();
+        ok &= !dialog.Controls.OfType<Button>().Any(b => SceneOptions.WaterNames.Contains(b.Text))
+            && !dialog.Controls.OfType<Label>().Any(l => (l.Tag as string) == "scene.water");
         dialog.Controls.OfType<TrackBar>().Single().Value = 1083;
-        foreach(int i in new[]{1,2,3}) click(SceneOptions.WaterNames[i]);
-        ok &= value.Water==WaterScene.Lake;
+        ok &= value.Water == WaterScene.Lake && value.Minute == 1083;
         Snapshot(dialog,"scene-locked");
-        SetProgress(progress,10,6);
-        dialog.RefreshWaters();
-        click(SceneOptions.WaterNames[2]);
-        click(SceneOptions.WaterNames[3]);
-        ok &= value.Water==WaterScene.Stream;
-        SetProgress(progress,50,20,12,12);
-        dialog.RefreshWaters();
-        click(SceneOptions.WaterNames[1]);
-        ok &= value.Water==WaterScene.River && saved.Water==WaterScene.Lake;
-        progress.Hook=new Landing{Id=0,Scene=WaterScene.Lake};
-        dialog.RefreshWaters();
-        click(SceneOptions.WaterNames[3]);
-        ok &= !dialog.Controls.OfType<Button>().Single(b=>b.Text==SceneOptions.WaterNames[3]).Enabled;
-        progress.Hook=null;
-        dialog.RefreshWaters();
-        click(SceneOptions.WaterNames[1]);
+        dialog.SelectWater(WaterScene.Stream);
+        ok &= value.Water == WaterScene.Stream && saved.Water == WaterScene.Lake;
+        dialog.SelectWater(WaterScene.Lake);
         click(SceneOptions.WeatherNames[6]);
         click(SceneOptions.SeasonNames[3]);
         ok &= value.Minute == 1083 && value.Weather == WeatherChoice.Thunder && value.Season == SeasonChoice.Autumn;
@@ -95,11 +191,10 @@ internal static class TrayTests
         item.PerformClick();
         ok &= Inspect<SceneDialog>("reopen");
         dialog.Controls.OfType<DateTimePicker>().Single().Value = DateTime.Today.AddMinutes(425);
-        click(SceneOptions.WaterNames[3]);
         click(SceneOptions.WeatherNames[7]);
         click(SceneOptions.SeasonNames[4]);
         click(Ui.S("scene.save"));
-        ok &= saved.Water==WaterScene.Sea && saved.Minute == 425 && saved.Season == SeasonChoice.Winter && saved.Weather == WeatherChoice.Snow;
+        ok &= saved.Water==WaterScene.Lake && saved.Minute == 425 && saved.Season == SeasonChoice.Winter && saved.Weather == WeatherChoice.Snow;
         item.PerformClick();
         ok &= dialog.Controls.OfType<TrackBar>().Single().Value == 425;
         using (var image = new Bitmap(dialog.Width, dialog.Height))
@@ -108,7 +203,7 @@ internal static class TrayTests
             image.Save(Path.Combine(Application.StartupPath, "scene-dialog.png"));
         }
         click(Ui.S("scene.reset"));
-        ok &= value.Automatic && value.Water==WaterScene.Sea;
+        ok &= value.Automatic && value.Water==WaterScene.Lake;
         dialog.Close();
         ok &= value == saved && !saved.Automatic;
         Console.WriteLine("Preview, cancel, save, reopen, reset, close: " + ok);
@@ -130,7 +225,7 @@ internal static class TrayTests
         int opened=0;
         foreach(var code in new[]{"en-US","zh-TW","zh-CN"})
         {
-            using(var guide=new WelcomeDialog(c=>Ui.Select(null,c),()=>opened=1,()=>opened=2,()=>opened=3,true))
+            using(var guide=new WelcomeDialog(c=>Ui.Select(null,c),()=>opened=1,()=>opened=2,true))
             {
                 WeatherSettings.Present(guide);
                 Require(Inspect<WelcomeDialog>("welcome"),"welcome visible");
@@ -148,10 +243,8 @@ internal static class TrayTests
                 Require(!fish.Visible && guide.Height<original,"hide fishing tutorial");
                 guide.SetFishing(true);
                 Require(fish.Visible && guide.Height==original,"restore guide");
-                int choice=Ui.Column+1;
-                string key=new[]{"tray.weather","tray.scene","tray.fish"}[choice-1];
-                buttons.Single(b=>(string)b.Tag==key).PerformClick();
-                Require(opened==choice && guide.IsDisposed,"open selected panel");
+                buttons.Single(b=>(string)b.Tag=="tray.settings").PerformClick();
+                Require(opened==1 && guide.IsDisposed,"open merged settings");
             }
         }
         return 0;
@@ -278,11 +371,12 @@ internal static class TrayTests
         {
             form.Scale(new SizeF(factor,factor));
             form.Font=font;
+            int scaledHeight=form.Height;
             if(!interactive) form.AutoScrollMinSize=form.ClientSize;
             PanelTheme.Fit(form,area);
             Application.DoEvents();
             Require(area.Contains(form.Bounds),"bounds "+form.Text+" "+form.Bounds);
-            if(factor>1) Require(form.DisplayRectangle.Height>form.ClientSize.Height,"scrolling enabled "+form.Text);
+            if(factor>1 && scaledHeight>area.Height) Require(form.DisplayRectangle.Height>form.ClientSize.Height,"scrolling enabled "+form.Text);
             foreach(Control control in form.Controls)
             {
                 if(control is Label && !(control is LinkLabel) && control.Text.Length>0)
@@ -441,7 +535,7 @@ internal static class TrayTests
             var area=new Rectangle(0,0,scale==2 ? 1280 : 1024,680);
             var game=new FishingGame(null,new Random(31),FishingWater.At(null,DateTimeOffset.Now,SeasonChoice.Summer,null),FishingGame.Now);
             SetProgress(game.Data,50,20,12,12);
-            using(var guide=new WelcomeDialog(c=>{},()=>{},()=>{},()=>{},true))
+            using(var guide=new WelcomeDialog(c=>{},()=>{},()=>{},true))
             using(var scene=new SceneDialog(weather,new SceneOptions(),game.Data,x=>{},x=>true))
             using(var form=new WeatherDialog(weather))
             using(var fish=new FishDialog(game,delegate{}))
@@ -449,9 +543,8 @@ internal static class TrayTests
                 FitTest(guide,area,scale,interactive);
                 guide.Close();
                 FitTest(scene,area,scale,interactive);
-                var waters=scene.Controls.OfType<Button>().Where(b=>SceneOptions.WaterNames.Contains(b.Text))
-                    .OrderBy(b=>b.TabIndex).ToArray();
-                Require(waters.Length==4 && waters.Select(b=>b.Left).SequenceEqual(waters.Select(b=>b.Left).OrderBy(x=>x)),"map keyboard order");
+                Require(!scene.Controls.OfType<Button>().Any(b => SceneOptions.WaterNames.Contains(b.Text))
+                    && !scene.Controls.OfType<Label>().Any(l => (l.Tag as string) == "scene.water"),"water choices removed");
                 scene.Close();
                 form.Controls.OfType<TextBox>().Single().Text=new string('W',80);
                 var list=form.Controls.OfType<ListBox>().Single();
@@ -596,7 +689,6 @@ internal static class TrayTests
             WeatherSettings.Present(scene);
             var slider=scene.Controls.OfType<TrackBar>().Single();
             slider.Value=1023;
-            scene.Controls.OfType<Button>().Single(b=>b.Text==SceneOptions.WaterNames[2]).PerformClick();
             WeatherSettings.Present(form);
             var query=form.Controls.OfType<TextBox>().Single();
             var results=form.Controls.OfType<ListBox>().Single();
@@ -635,7 +727,8 @@ internal static class TrayTests
                 game.Water=FishingWater.At(city,new DateTimeOffset(2026,8,1,17,3,0,TimeSpan.Zero),SeasonChoice.Summer,null);
                 Application.DoEvents();
                 Require(city.name==names[Ui.Column] && results.SelectedIndex==0 && query.Text=="Changsha" && consent.Checked,"preserve selection");
-                Require(choice.Water==WaterScene.Stream && scene.Controls.OfType<Button>().Any(b=>b.Text==SceneOptions.WaterNames[2]),"localized water");
+                Require(choice.Water==WaterScene.Lake && !scene.Controls.OfType<Button>().Any(b=>SceneOptions.WaterNames.Contains(b.Text))
+                    && !scene.Controls.OfType<Label>().Any(l=>(l.Tag as string)=="scene.water"),"water choices removed");
                 Require(choice.Minute==1023 && slider.Value==1023 && !scene.Controls.OfType<CheckBox>().Single().Checked,"preserve scene");
                 Require(fish.Text==title[Ui.Column] && game.Data.Due==due && game.Data.Coins==392 && game.Data.Bag.Count==30,"preserve progress");
                 Require(game.Data.Status.Contains(Fish.All[29].Name) && game.Data.Last.DisplayPlace.Contains(Fish.Baits[3]),"legacy catch translation");
@@ -787,6 +880,7 @@ internal static class TrayTests
     {
         try
         {
+            if (args.Length>0 && args[0]=="realdpi") SetProcessDPIAware();
             if (args.Length>1) System.Threading.Thread.CurrentThread.CurrentUICulture =
                 System.Globalization.CultureInfo.GetCultureInfo(args[1]);
             Application.EnableVisualStyles();
@@ -800,6 +894,8 @@ internal static class TrayTests
             {
                 if(args.Length==0 || args[0]=="offscreen")return SmallPanels(weather,false);
                 if(args[0]=="panels")return SmallPanels(weather,true);
+                if(args[0]=="realdpi")return RealDpiTest(weather);
+                if(args[0]=="settings")return SettingsTest(weather);
                 if(args.Length>0 && args[0]=="welcome")return WelcomeTest();
                 if(args.Length>0 && args[0]=="language")return LanguageTest(weather);
                 if(args.Length>0 && args[0]=="alert")return AlertTest();

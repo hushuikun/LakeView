@@ -10,13 +10,13 @@ Run `FourSeasonsFishing.exe` on 64-bit Windows with .NET Framework 4.8. Press **
 
 **Share a catch** — Click **Share catch** or press **S** during the catch animation. You can also share the latest catch from the dock or any stored catch from **Catches**. Copy the image with **Ctrl+C** or save a PNG with **Ctrl+S**. Cards include the fish, weight, water and local date. Generation is offline and omits your city and coordinates. Nothing is posted automatically.
 
-If live wallpaper is enabled and you still see the Windows background, click **Wallpaper unavailable · Retry** or choose **More settings → Reapply wallpaper**. Running Four Seasons Fishing again checks the desktop and opens **Customize scene**. To update, exit the old version from the tray before starting the new one.
+If live wallpaper is enabled and you still see the Windows background, click **Wallpaper unavailable · Retry** or choose **More settings → Reapply wallpaper**. Running Four Seasons Fishing again checks the desktop and opens **Environment settings**. To update, exit the old version from the tray before starting the new one.
 
 Choose **More settings → Language** (更多设置 → 语言 / 更多設定 → 語言) and select **English**, **简体中文**, **繁體中文** or **System default**. Four Seasons Fishing uses English for other system languages. A change takes effect immediately and is remembered. It keeps your city, forecast choice, scene preview and fishing progress. Old catches retain the original spelling of the location.
 
 ## Weather and location
 
-Right-click the Four Seasons Fishing tray icon and choose **Weather & location**. Search for a town by its local name or an alias. Select a result, then save. For nearby results, choose **Use Windows location**. This one-time lookup is optional. If Windows denies access, choose **Open location settings** to enable Location services and desktop app access, then return and try again. You can also choose **Search manually**. The desktop app does not save or transmit your device coordinates.
+Right-click the Four Seasons Fishing tray icon and choose **Environment settings**, then open the **Location & weather** tab. Search for a town by its local name or an alias. Select a result, then save. For nearby results, choose **Use Windows location**. This one-time lookup is optional. If Windows denies access, choose **Open location settings** to enable Location services and desktop app access, then return and try again. You can also choose **Search manually**. The desktop app does not save or transmit your device coordinates.
 
 **Offline by default.** Four Seasons Fishing uses an adapted GeoNames index and Windows time zone rules. Local simulation varies by time, season and latitude. It also works when you leave the city blank.
 
@@ -26,15 +26,15 @@ Four Seasons Fishing interpolates wind, clouds and temperature between hourly fo
 
 ## Customize the view
 
-Choose **Customize scene**. Time, weather and season can follow real conditions independently.
+Choose **Environment settings** and open the **Scene** tab. Time, weather and season can follow real conditions independently.
 
 - **Time** — Leave **Live time** checked for the local time in your city. Drag the slider or enter a 24-hour time to hold the sky at that minute of the current day. Clouds, waves and wildlife keep moving.
 - **Weather** — Select clear, cloudy, overcast, fog, rain, thunderstorm or snow. **Auto** uses the current forecast or offline simulation. Lightning is animated without sound.
 - **Season** — Change the local foliage, snow cover and fishing conditions. Seasons leave the astronomical date unchanged.
-- **Waterscape** — Start at the Lake. The Stream requires 10 catches and 6 species. The Wide river requires 25 catches, 12 species and 8 catches in the Stream. The Sea requires 50 catches, 20 species and 12 catches each in the Stream and Wide river. Local catches count toward the total. When only the species target remains, eligible undiscovered ordinary fish get twice their usual weight relative to collected ordinary fish. Rare and mythic odds stay the same. Duplicates increase catch counts only. Escapes earn no progress. Selling keeps your progress. Older saves retain catches, species and unlocked waters. A locked location opens at the Lake.
-- **Switching waters** — Check progress in **Dock → Maps** and choose **Fish here** to switch immediately. You can also preview waters in **Customize scene**. A preview changes the view. Save to switch fishing spots and keep your bait, timer and wishing stars. A bite returns you to the saved location. Reel in or wait for the fish to escape before switching.
+- **Waterscape** — Waters are chosen in **Dock → Maps**, not in this panel. Start at the Lake. The Stream requires 10 catches and 6 species. The Wide river requires 25 catches, 12 species and 8 catches in the Stream. The Sea requires 50 catches, 20 species and 12 catches each in the Stream and Wide river. Local catches count toward the total. When only the species target remains, eligible undiscovered ordinary fish get twice their usual weight relative to collected ordinary fish. Rare and mythic odds stay the same. Duplicates increase catch counts only. Escapes earn no progress. Selling keeps your progress. Older saves retain catches, species and unlocked waters. A locked location opens at the Lake.
+- **Switching waters** — Check progress in **Dock → Maps** and choose **Fish here** to switch immediately. Switching keeps your bait, timer and wishing stars. A bite returns you to the saved location. Reel in or wait for the fish to escape before switching.
 
-Changes appear on all displays as you make them. **Save** keeps them. **Cancel** or closing the panel discards the preview. Choose **Reset to live** and save to reset time, weather and season. **More settings → Reset scene overrides** on the tray menu saves that reset immediately. Both keep your chosen waterscape.
+Changes appear on all displays as you make them. **Save** keeps them. **Cancel** or closing the panel discards the preview. Choose **Reset to live** and save to reset time, weather and season. **More settings → Reset scene overrides** on the tray menu saves that reset immediately. Both keep the current water.
 
 Locking Windows pauses rendering. Four Seasons Fishing checks the desktop and displays again after unlock or wake. When Explorer restarts, Four Seasons Fishing waits for the desktop to return and restores the wallpaper. Fishing follows real elapsed time, including the ten-minute window to reel in.
 

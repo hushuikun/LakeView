@@ -14,7 +14,7 @@ tray.sky	天气与日月	天氣與日月	Weather, Sun & Moon
 tray.guide	入门指南…	入門指南…	Getting started…
 welcome.title	欢迎来到四时闲钓	歡迎來到四時閒釣	Welcome to Four Seasons Fishing
 welcome.tray	按 Win + D 查看桌面。右键托盘图标，在「更多设置」可单独开关动态壁纸，关掉壁纸后仍可钓鱼。	按 Win + D 查看桌面。在系統匣圖示按右鍵，於「更多設定」可單獨開關動態桌布，關閉後仍可釣魚。	Press Win + D to see the desktop. Right-click the tray icon and use More settings to turn live wallpaper off and keep fishing.
-welcome.scene	预览时间、天气、季节和水域。保存后生效，取消可还原。	預覽時間、天氣、季節與水域。儲存後生效，取消可還原。	Preview the time, weather, season and water. Save to keep your changes.
+welcome.settings	预览时间、天气和季节，搜索城市或开启在线预报。保存后生效，取消可还原。	預覽時間、天氣和季節，搜尋城市或開啟線上預報。儲存後生效，取消可還原。	Preview time, weather and season, find your city and choose online forecasts. Save to keep your changes.
 welcome.weather	默认离线模拟。选好城市后，可自愿开启预报同步，无需授权定位。	預設離線模擬。選好城市後，可自行開啟預報同步，無須授權定位。	Weather runs offline by default. Choose a city to opt in to forecasts. No location access needed.
 welcome.fish	双击托盘图标打开钓台，可切换自动或手动抛竿。咬钩后有 10 分钟提竿。	按兩下系統匣圖示開啟釣台，可切換自動或手動拋竿。上鉤後有 10 分鐘提竿。	Double-click the tray icon to choose automatic or manual casting. Reel in within 10 minutes of a bite.
 cast.animation	抛竿动画	拋竿動畫	Cast animation
@@ -59,6 +59,10 @@ tray.bite	四时闲钓 · 有鱼咬钩！单击提竿 {0}	四時閒釣 · 有魚
 app.noDesktop	未找到 Windows 桌面壁纸层，请在资源管理器启动后重试。	找不到 Windows 桌布層，請在檔案總管啟動後重試。	Windows desktop not found. Start Explorer and try again.
 tray.weather	天气与位置…	天氣與位置…	Weather & location…
 tray.scene	自由设置…	自訂設定…	Customize scene…
+tray.settings	环境设置…	環境設定…	Environment settings…
+settings.title	四时闲钓 · 环境设置	四時閒釣 · 環境設定	Four Seasons Fishing · Environment settings
+settings.scene	场景	場景	Scene
+settings.weather	位置与天气	位置與天氣	Location & weather
 tray.quit	退出四时闲钓	退出四時閒釣	Exit Four Seasons Fishing
 app.local	本地	本機	Local
 app.preview	预览	預覽	Preview

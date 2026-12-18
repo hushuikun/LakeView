@@ -21,6 +21,24 @@ internal sealed class WeatherSettings : IDisposable
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr window, int command);
 
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+
+    [DllImport("user32.dll")]
+    private static extern bool AttachThreadInput(uint attach, uint attachTo, bool yes);
+
+    [DllImport("user32.dll")]
+    private static extern bool BringWindowToTop(IntPtr window);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
     internal void Configure()
     {
         if (settings == null || settings.IsDisposed)
@@ -39,6 +57,24 @@ internal sealed class WeatherSettings : IDisposable
         const int SW_SHOW = 5;
         if (!IsWindowVisible(settings.Handle)) ShowWindow(settings.Handle, SW_SHOW);
         settings.Activate();
+        if (GetForegroundWindow() == settings.Handle) return;
+        // Windows foreground lock can reject a background instance's Activate
+        // when a second launch forwards the user's click. Join the foreground
+        // input queue for the activation, then leave it immediately.
+        uint ignored;
+        uint foreground = GetWindowThreadProcessId(GetForegroundWindow(), out ignored);
+        uint current = GetCurrentThreadId();
+        bool attached = foreground != 0 && foreground != current && AttachThreadInput(current, foreground, true);
+        try
+        {
+            BringWindowToTop(settings.Handle);
+            SetForegroundWindow(settings.Handle);
+            settings.Activate();
+        }
+        finally
+        {
+            if (attached) AttachThreadInput(current, foreground, false);
+        }
     }
 
     internal void ApplyLanguage()

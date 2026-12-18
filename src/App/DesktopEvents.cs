@@ -16,6 +16,7 @@ internal sealed class DesktopEvents : NativeWindow, IDisposable
     bool registered, locked, suspended;
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string type,string name);
     [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h,int msg,IntPtr wp,IntPtr lp,uint flags,uint timeout,out IntPtr result);
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(IntPtr processId);
     internal static bool Forward(string command)
     {
         int code=Array.IndexOf(Commands,command ?? "");
@@ -26,8 +27,14 @@ internal sealed class DesktopEvents : NativeWindow, IDisposable
             IntPtr target=FindWindow(null,Caption);
             if(target!=IntPtr.Zero)
             {
+                // This process was launched by the user's click, so it may pass
+                // the foreground permission to the running instance. Keep the
+                // grant alive until the timer tick has shown and activated it.
+                AllowSetForegroundWindow(new IntPtr(-1));
                 IntPtr reply;
-                return SendMessageTimeout(target,ActivateMessage,(IntPtr)code,IntPtr.Zero,2,2000,out reply)!=IntPtr.Zero && reply==(IntPtr)1;
+                bool sent=SendMessageTimeout(target,ActivateMessage,(IntPtr)code,IntPtr.Zero,2,2000,out reply)!=IntPtr.Zero && reply==(IntPtr)1;
+                if(sent) System.Threading.Thread.Sleep(600);
+                return sent;
             }
             System.Threading.Thread.Sleep(50);
         }

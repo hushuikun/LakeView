@@ -8,12 +8,14 @@ using System.Windows.Forms;
 internal sealed class WeatherDialog : Form
 {
     private readonly DesktopWeather weather;
-    private readonly TextBox query = new TextBox { MaxLength = 80 };
+    private readonly TextBox query = new TextBox { MaxLength = 80, AutoSize = false };
     private readonly ListBox results = new ListBox { IntegralHeight=false, HorizontalScrollbar=true };
     private readonly Label status = new Label { UseMnemonic=false };
     private readonly CheckBox online = new CheckBox();
     private readonly Button search = new Button(), nearby = new Button(), apply = new Button(), clear = new Button();
     private bool busy;
+    internal Action CloseRequested;
+    internal Form DialogOwner;
     private readonly Func<Task<WeatherCity[]>> locateCities;
     private readonly Action openPrivacy;
 
@@ -33,12 +35,11 @@ internal sealed class WeatherDialog : Form
             Text=Ui.S("location.title"),
             Name="LocationPermission", StartPosition=FormStartPosition.CenterParent, Font=Font,
             FormBorderStyle=FormBorderStyle.FixedDialog, ShowInTaskbar=false,
-            AutoScaleMode=AutoScaleMode.Dpi,
+            AutoScaleMode=AutoScaleMode.None,
             BackColor=BackColor, ForeColor=ForeColor, MaximizeBox=false, MinimizeBox=false,
             ClientSize=new Size(460,222) })
         {
             prompt.SuspendLayout();
-            prompt.AutoScaleDimensions=new SizeF(96,96);
             var title=new Label { Text=Ui.S("location.heading"),
                 AutoSize=false, Bounds=new Rectangle(19,15,428,32) };
             using (var heading=new Font(Font.FontFamily,12,FontStyle.Bold))
@@ -59,7 +60,8 @@ internal sealed class WeatherDialog : Form
                 prompt.AcceptButton=open;
                 prompt.CancelButton=cancel;
                 prompt.ResumeLayout(true);
-                if (prompt.ShowDialog(this)==DialogResult.OK) openPrivacy();
+                PanelTheme.ScaleDpi(prompt);
+                if (prompt.ShowDialog(DialogOwner ?? this)==DialogResult.OK) openPrivacy();
             }
         }
     }
@@ -72,27 +74,31 @@ internal sealed class WeatherDialog : Form
         Controls.Add(c);
     }
 
-    internal WeatherDialog(DesktopWeather weather, Func<Task<WeatherCity[]>> locate=null, Action privacy=null)
+    internal WeatherDialog(DesktopWeather weather, Func<Task<WeatherCity[]>> locate=null, Action privacy=null, bool embed=false)
     {
         this.weather = weather;
         locateCities=locate ?? WindowsLocation.Nearby;
         openPrivacy=privacy ?? OpenPrivacy;
         SuspendLayout();
+        if (embed)
+        {
+            TopLevel = false;
+            ShowInTaskbar = false;
+        }
         Text = Ui.S("weather.title");
         Font = new Font(Ui.FontName, 10F);
         BackColor = PanelTheme.Paper;
         ForeColor = PanelTheme.Ink;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        AutoScaleDimensions = new SizeF(96,96);
+        AutoScaleMode = AutoScaleMode.None;
         ClientSize = new Size(568,508);
-        FormBorderStyle = FormBorderStyle.FixedDialog;
+        FormBorderStyle = embed ? FormBorderStyle.None : FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = MinimizeBox = false;
-        AutoScroll=true;
-        Load+=delegate { PanelTheme.Fit(this,Screen.FromPoint(Cursor.Position).WorkingArea); };
+        AutoScroll = !embed;
+        if (!embed) Load+=delegate { PanelTheme.Fit(this,Screen.FromPoint(Cursor.Position).WorkingArea); };
         status.AutoEllipsis=true;
         Place(status,"",20,14,528,49);
-        Place(query,"",20,70,232,30);
+        Place(query,"",20,66,232,32);
         Place(search,"weather.search",260,66,86,32);
         nearby.Name="Locate";
         Place(nearby,"weather.locate",354,66,194,32);
@@ -116,15 +122,32 @@ internal sealed class WeatherDialog : Form
         results.SelectedIndexChanged += delegate { Buttons(); };
         weather.Changed += ShowWeather;
         FormClosed += delegate { weather.Changed -= ShowWeather; };
+        Disposed += delegate { weather.Changed -= ShowWeather; };
         ApplyLanguage();
         Buttons();
         ResumeLayout(true);
+        PanelTheme.ScaleDpi(this);
+        // TextBoxBase scales its height differently from buttons; align exactly.
+        query.Top=search.Top;
+        query.Height=search.Height;
+    }
+
+    private void Dismiss()
+    {
+        if (CloseRequested != null) CloseRequested();
+        else Close();
+    }
+
+    internal bool HandleKey(Keys key)
+    {
+        if(key==Keys.Escape) { Dismiss(); return true; }
+        if(key==Keys.Enter && results.Focused && apply.Enabled) { apply.PerformClick(); return true; }
+        return false;
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys key)
     {
-        if(key==Keys.Escape) { Close(); return true; }
-        if(key==Keys.Enter && results.Focused && apply.Enabled) { apply.PerformClick(); return true; }
+        if(HandleKey(key)) return true;
         return base.ProcessCmdKey(ref msg,key);
     }
 
@@ -219,7 +242,7 @@ internal sealed class WeatherDialog : Form
 
     private void Save(WeatherCity city)
     {
-        try { weather.SetCity(city,online.Checked); Close(); }
+        try { weather.SetCity(city,online.Checked); Dismiss(); }
         catch (Exception error)
         {
             if (!(error is IOException || error is UnauthorizedAccessException || error is ArgumentException)) throw;

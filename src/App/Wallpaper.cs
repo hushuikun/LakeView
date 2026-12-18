@@ -282,12 +282,11 @@ internal sealed partial class Wallpaper : ApplicationContext
     private readonly DesktopEvents desktop;
     private Action openOnStart;
     private bool wasSleeping;
-    private readonly WeatherSettings settings;
     private static readonly string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LakeView");
     private static readonly string scenePath = Path.Combine(folder, "scene.json");
     private static readonly string graphicsPath=Path.Combine(folder,"render.json");
     private SceneOptions saved, scene;
-    private SceneDialog sceneDialog;
+    private SettingsDialog sceneDialog;
     private WelcomeDialog welcome;
 
     private void ShowWelcome()
@@ -296,7 +295,7 @@ internal sealed partial class Wallpaper : ApplicationContext
         {
             welcome=new WelcomeDialog(delegate(string code) {
                 language.DropDownItems[Array.IndexOf(Ui.Codes,code)].PerformClick();
-            },settings.Configure,Customize,delegate { OpenFishing(0); },game.Enabled) { Icon=icon };
+            },delegate { OpenSettings(SettingsDialog.TabScene); },delegate { OpenFishing(0); },game.Enabled) { Icon=icon };
             welcome.FormClosed+=delegate { welcome=null; };
         }
         WeatherSettings.Present(welcome);
@@ -350,7 +349,6 @@ internal sealed partial class Wallpaper : ApplicationContext
                 }
                 LocalizeMenu();
                 if(weather.City!=null) weather.City.ApplyLanguage();
-                settings.ApplyLanguage();
                 if(welcome!=null) welcome.ApplyLanguage();
                 if(sceneDialog!=null) sceneDialog.ApplyLanguage();
                 if(fishingDialog!=null) fishingDialog.ApplyLanguage();
@@ -401,7 +399,7 @@ internal sealed partial class Wallpaper : ApplicationContext
         item.Disposed+=delegate { bitmap.Dispose(); };
     }
 
-    private void StyleShortcuts(ToolStripItem customize,ToolStripItem location)
+    private void StyleShortcuts(ToolStripItem settings)
     {
         ShortcutIcon(fishMenu,PanelTheme.Teal,delegate(Graphics g,Pen p) {
             g.DrawBezier(p,4,8,7,3,12,3,15,8);
@@ -409,13 +407,9 @@ internal sealed partial class Wallpaper : ApplicationContext
             g.DrawPolygon(p,new[]{new Point(4,8),new Point(1,5),new Point(1,11)});
             g.DrawEllipse(p,11,7,0.6f,0.6f);
         });
-        ShortcutIcon(customize,PanelTheme.Teal,delegate(Graphics g,Pen p) {
+        ShortcutIcon(settings,PanelTheme.Teal,delegate(Graphics g,Pen p) {
             g.DrawEllipse(p,10,2,3,3);
             g.DrawLines(p,new[]{new Point(1,13),new Point(6,5),new Point(10,11),new Point(12,8),new Point(15,13),new Point(1,13)});
-        });
-        ShortcutIcon(location,PanelTheme.Teal,delegate(Graphics g,Pen p) {
-            g.DrawBezier(p,8,15,-8,-3,24,-3,8,15);
-            g.DrawEllipse(p,6,5,4,4);
         });
         ShortcutIcon(quickLift,Color.FromArgb(210,82,24),delegate(Graphics g,Pen p) {
             g.DrawLine(p,8,1,8,4);
@@ -719,21 +713,18 @@ internal sealed partial class Wallpaper : ApplicationContext
         int small=SystemInformation.SmallIconSize.Width;
         normalIcon=ReadIcon("LakeView.ico",small);
         biteIcon=ReadIcon("Bite.ico",small);
-        settings = new WeatherSettings(weather, icon);
         AddFishing();
         menu.Items.Add(quickLift);
         menu.Items.Add(retryNow);
         menu.Items.Add(fishMenu);
-        var customize = menu.Items.Add("", null, delegate { Customize(); });
-        customize.Tag="tray.scene";
-        var settingsItem = menu.Items.Add("", null, delegate { settings.Configure(); });
-        settingsItem.Tag="tray.weather";
+        var settingsItem = menu.Items.Add("", null, delegate { OpenSettings(SettingsDialog.TabScene); });
+        settingsItem.Tag="tray.settings";
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(fishingOptions);
         menu.Items.Add(more);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("", null, delegate { ExitThread(); }).Tag="tray.quit";
-        StyleShortcuts(customize,settingsItem);
+        StyleShortcuts(settingsItem);
 
         menu.Opening+=delegate { SyncWallpaperMenu(); };
         EventHandler retry=delegate { desktop.Rebuild=desktop.Refresh=true; };
@@ -801,16 +792,16 @@ internal sealed partial class Wallpaper : ApplicationContext
         }
         timer.Tick += Tick;
         timer.Start();
-        if (startup == "--settings") openOnStart=settingsItem.PerformClick;
+        if (startup == "--settings") openOnStart=delegate { OpenSettings(SettingsDialog.TabWeather); };
         if (startup == "--fish" && game.Enabled) openOnStart=fishMenu.PerformClick;
-        if (startup == "--customize") openOnStart=customize.PerformClick;
+        if (startup == "--customize") openOnStart=delegate { OpenSettings(SettingsDialog.TabScene); };
     }
 
-    private void Customize()
+    private void OpenSettings(int tab)
     {
-        if (sceneDialog == null)
+        if (sceneDialog == null || sceneDialog.IsDisposed)
         {
-            sceneDialog = new SceneDialog(weather, saved, game.Data, delegate(SceneOptions value) {
+            sceneDialog = new SettingsDialog(weather, saved, game.Data, delegate(SceneOptions value) {
                 if(game.Data.Resolve(value.Water)!=value.Water) return;
                 scene = value;
                 UpdateSky();
@@ -821,6 +812,7 @@ internal sealed partial class Wallpaper : ApplicationContext
                 UpdateSky();
             };
         }
+        sceneDialog.SelectTab(tab);
         WeatherSettings.Present(sceneDialog);
     }
 
@@ -1051,9 +1043,10 @@ internal sealed partial class Wallpaper : ApplicationContext
         {
             string command=desktop.PendingCommand;
             desktop.PendingCommand=null;
-            if(command=="--settings") openOnStart=settings.Configure;
+            if(command=="--settings") openOnStart=delegate { OpenSettings(SettingsDialog.TabWeather); };
             else if(command=="--fish") openOnStart=delegate { OpenFishing(0); };
-            else openOnStart=Customize;
+            else if(command=="--customize") openOnStart=delegate { OpenSettings(SettingsDialog.TabScene); };
+            else openOnStart=delegate { if(game.Enabled) OpenFishing(0); else OpenSettings(SettingsDialog.TabScene); };
         }
         var open=desktop.Sleeping ? null : openOnStart;
         if(open!=null) { openOnStart=null; open(); }
@@ -1153,7 +1146,6 @@ internal sealed partial class Wallpaper : ApplicationContext
             if(fishingDialog!=null && !fishingDialog.IsDisposed) fishingDialog.Close();
             if(sceneDialog!=null && !sceneDialog.IsDisposed) sceneDialog.Close();
             if(welcome!=null) welcome.Close();
-            settings.Dispose();
             tray.Dispose();
             icon.Dispose();
             normalIcon.Dispose();

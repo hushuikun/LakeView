@@ -9,6 +9,19 @@ internal static class PanelTheme
     internal static readonly Color Ink=Color.FromArgb(25,62,66), Teal=Color.FromArgb(17,108,103),
         Paper=Color.FromArgb(245,249,247), Muted=Color.FromArgb(74,100,105);
 
+    // Fixed 96-DPI layouts. AutoScaleMode.Dpi enlarged labels that inherit
+    // the form font a second time on scaled displays (150% -> 2.25x boxes),
+    // clipping them off the dialog. Scale the boxes once and let GDI render
+    // the point fonts at the monitor DPI.
+    internal static void ScaleDpi(Form form)
+    {
+        float factor;
+        using(var g=form.CreateGraphics()) factor=g.DpiX/96f;
+        if(factor<=1.0001f && factor>=0.9999f) return;
+        form.AutoScaleMode=AutoScaleMode.None;
+        form.Scale(new SizeF(factor,factor));
+    }
+
     // Keep native font sizes. If a scaled panel is taller than the working
     // area, let WinForms scroll focused controls into view, including Save.
     internal static void Fit(Form form,Rectangle area)
@@ -33,7 +46,7 @@ internal static class PanelTheme
 internal sealed class WelcomeDialog : Form
 {
     readonly ComboBox languages=new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList };
-    readonly Button fishing,location;
+    readonly Button fishing,settingsButton;
     bool fishingShown=true;
     Size fullSize;
     readonly Label fishingHint;
@@ -51,11 +64,10 @@ internal sealed class WelcomeDialog : Form
         return true;
     }
 
-    internal WelcomeDialog(Action<string> language,Action weather,Action scene,Action fish,bool enabled)
+    internal WelcomeDialog(Action<string> language,Action settings,Action fish,bool enabled)
     {
         SuspendLayout();
-        AutoScaleDimensions=new SizeF(96,96);
-        AutoScaleMode=AutoScaleMode.Dpi;
+        AutoScaleMode=AutoScaleMode.None;
         Font=new Font(Ui.FontName,10F);
         BackColor=PanelTheme.Paper;
         ForeColor=PanelTheme.Ink;
@@ -63,7 +75,7 @@ internal sealed class WelcomeDialog : Form
         FormBorderStyle=FormBorderStyle.FixedDialog;
         MaximizeBox=MinimizeBox=false;
         AutoScroll=true;
-        ClientSize=new Size(570,466);
+        ClientSize=new Size(570,400);
         using(var stream=GetType().Assembly.GetManifestResourceStream("fishing-banner.jpg"))
         using(var image=new Bitmap(stream))
             banner=image.Clone(new Rectangle(0,0,image.Width,image.Height*7/10),image.PixelFormat);
@@ -81,14 +93,12 @@ internal sealed class WelcomeDialog : Form
         };
         Controls.Add(header);
         Hint("welcome.tray",24,120,522,56);
-        Link("tray.scene",183,scene);
-        Hint("welcome.scene",209,176,338,56);
-        location=Link("tray.weather",249,weather);
-        Hint("welcome.weather",209,242,338,56);
-        fishing=Link("tray.fish",315,fish);
-        fishingHint=Hint("welcome.fish",209,308,338,56);
-        Hint("app.language",24,398,90,36);
-        languages.SetBounds(118,402,159,32);
+        settingsButton=Link("tray.settings",183,settings);
+        Hint("welcome.settings",209,176,338,66);
+        fishing=Link("tray.fish",249,fish);
+        fishingHint=Hint("welcome.fish",209,242,338,56);
+        Hint("app.language",24,332,90,36);
+        languages.SetBounds(118,336,159,32);
         languages.Items.AddRange(new object[]{"","简体中文","繁體中文","English"});
         languages.SelectedIndexChanged+=delegate {
             if(changing || languages.SelectedIndex<0) return;
@@ -96,7 +106,7 @@ internal sealed class WelcomeDialog : Form
             ApplyLanguage();
         };
         Controls.Add(languages);
-        var done=new Button {Tag="welcome.done",Bounds=new Rectangle(364,396,181,40)};
+        var done=new Button {Tag="welcome.done",Bounds=new Rectangle(364,330,181,40)};
         PanelTheme.Style(done,true);
         done.Click+=delegate { Close(); };
         Controls.Add(done);
@@ -108,6 +118,7 @@ internal sealed class WelcomeDialog : Form
         SetFishing(enabled);
         ApplyLanguage();
         ResumeLayout(true);
+        PanelTheme.ScaleDpi(this);
     }
     internal void SetFishing(bool enabled)
     {
@@ -115,7 +126,7 @@ internal sealed class WelcomeDialog : Form
         SuspendLayout();
         fishingShown=enabled;
         fishing.Visible=fishingHint.Visible=enabled;
-        int offset=(fishing.Top-location.Top)*(enabled ? 1 : -1);
+        int offset=(fishing.Top-settingsButton.Top)*(enabled ? 1 : -1);
         foreach(Control control in Controls)
             if(control==languages || control==AcceptButton || (string)control.Tag=="app.language") control.Top+=offset;
         if(fullSize.IsEmpty) Height+=offset;
@@ -138,7 +149,7 @@ internal sealed class WelcomeDialog : Form
     }
     Button Link(string key,int y,Action open)
     {
-        var button=new Button{Tag=key,UseMnemonic=false,Bounds=new Rectangle(24,y,166,42)};
+        var button=new Button{Tag=key,UseMnemonic=false,Bounds=new Rectangle(24,y,176,42)};
         PanelTheme.Style(button,false);
         button.Click+=delegate { Close(); open(); };
         Controls.Add(button);
