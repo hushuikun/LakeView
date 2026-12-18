@@ -29,7 +29,8 @@ internal sealed class RenderOptions
 
     internal double Period(bool saving, bool active, bool accelerated)
     {
-        double period=FrameLimit!=0 ? 1.0/FrameLimit : active ? .042 : accelerated ? .075 : .160;
+        // GPU water moves continuously, even without wildlife or precipitation.
+        double period=FrameLimit!=0 ? 1.0/FrameLimit : (active || accelerated) ? .042 : .160;
         return saving ? Math.Max(.125,period) : period;
     }
 

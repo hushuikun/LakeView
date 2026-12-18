@@ -518,8 +518,10 @@ internal static class Checks
             Check(!settings.WallpaperOff && settings.Quality==RenderQuality.High && settings.FrameLimit==0 && settings.BatterySaver,"graphics defaults");
             Check(settings.Saving(PowerLineStatus.Offline,false) && !settings.Saving(PowerLineStatus.Offline,true) &&
                 !settings.Saving(PowerLineStatus.Online,false) && !settings.Saving(PowerLineStatus.Unknown,false),"battery and Terminal");
-            Check(settings.Period(false,true,true)==.042 && settings.Period(false,false,true)==.075 &&
-                settings.Period(true,false,false)==.160,"automatic cadence");
+            Check(settings.Period(false,false,true)==.042 && settings.Period(false,true,true)==.042 &&
+                settings.Period(true,false,true)==.125,"steady GPU water cadence and battery cap");
+            Check(settings.Period(false,false,false)==.160 && settings.Period(false,true,false)==.042 &&
+                settings.Period(true,false,false)==.160,"software cadence unchanged");
             int saves=0;
             using(var menu=new RenderMenu(settings,delegate { Check(settings.Save(path),"save graphics"); saves++; }))
             {
@@ -586,7 +588,89 @@ internal static class Checks
                 }
             }
         }
-        Console.WriteLine("PASS: three OpenGL resolutions, native output and return to original pixels");
+        using(var initial=gpu.Snapshot())
+        {
+            gpu.Draw(sky,motion,7.042,7.042);
+            using(var next=gpu.Snapshot())
+            {
+                for(int y=10;y<420;y+=13)
+                for(int x=10;x<1590;x+=13)
+                    Check(initial.GetPixel(x,y)==next.GetPixel(x,y),"daylight backdrop reused");
+                Changed(initial,next,new Rectangle(420,530,340,156),50,"water during backdrop reuse");
+            }
+            gpu.Draw(sky,motion,7.13,7.13);
+            using(var updated=gpu.Snapshot())
+            {
+                int drift=0;
+                for(int y=10;y<420;y+=7)
+                for(int x=10;x<1590;x+=7)
+                    if(initial.GetPixel(x,y)!=updated.GetPixel(x,y)) drift++;
+                Check(drift>10,"daylight backdrop refreshes");
+            }
+        }
+        // A cached frame must match a fresh draw during a strike, throughout
+        // the decorative meteor flight and on the first frame after it.
+        var midnight=DateTimeOffset.Parse("2026-06-21T23:30:00+08:00");
+        foreach(var weather in new[]{WeatherChoice.Clear,WeatherChoice.Thunder})
+        {
+            var night=new Sky(midnight,city,new SceneOptions{Weather=weather}.Conditions(null),water:WaterScene.River);
+            double flight=8+((52.982*(14*.00583715))%1)*63;
+            var samples=weather==WeatherChoice.Clear ? new[]{flight+.71,flight+1.56} : new[]{5.92,6.0};
+            foreach(double t in samples)
+            {
+                gpu.Draw(night,motion,t-.042,(t-.042)*night.Wind);
+                gpu.Draw(night,motion,t,t*night.Wind);
+                using(var sequential=gpu.Snapshot())
+                {
+                    gpu.Draw(sky,motion,7,7);
+                    gpu.Draw(night,motion,t,t*night.Wind);
+                    using(var fresh=gpu.Snapshot())
+                    for(int y=0;y<420;y+=3)
+                    for(int x=0;x<1600;x+=3)
+                        Check(sequential.GetPixel(x,y)==fresh.GetPixel(x,y),"night effect or trailing frame stale");
+                }
+            }
+        }
+        Console.WriteLine("PASS: OpenGL quality, daylight cache, moving water, meteors and lightning");
+    }
+
+    static void CheckOverlay()
+    {
+        var now=DateTimeOffset.Parse("2026-06-21T09:30:00+08:00");
+        var clear=new Sky(now,city,new WeatherReading{weather_code=0});
+        var flock=new Motion(52);
+        flock.Begin(Motion.Visitor.Flock,0);
+        var bounds=flock.OverlayBounds(new Size(1280,720),clear,10,flock.FloatPose(clear,10));
+        Check(bounds.Width>0 && bounds.Height>0 && bounds.Width*bounds.Height<1280*720/5,"local flock upload");
+        for(int i=0;i<700;i++)
+        {
+            double t=i*.042;
+            var region=flock.OverlayBounds(new Size(1280,720),clear,t,flock.FloatPose(clear,t));
+            Check(region.IsEmpty || (region.Width>0 && region.Height>0),"flock leaving screen must not lock zero pixels");
+        }
+        gpu.Draw(clear,flock,10,10);
+        using(var original=gpu.Snapshot())
+        {
+            foreach(var weather in new[]{WeatherChoice.Rain,WeatherChoice.Thunder,WeatherChoice.Snow})
+            {
+                var wet=new Sky(now,city,new SceneOptions{Weather=weather}.Conditions(null));
+                gpu.Draw(wet,new Motion(34),10,10);
+                using(var first=gpu.Snapshot())
+                {
+                    // Same backdrop, different particle seeds. The top strip
+                    // excludes the water rings rendered by the CPU.
+                    gpu.Draw(wet,new Motion(81),10,10);
+                    using(var second=gpu.Snapshot())
+                        Changed(first,second,new Rectangle(0,0,1600,320),40,weather+" batch");
+                }
+            }
+            gpu.Draw(clear,flock,10,10);
+            using(var restored=gpu.Snapshot())
+            for(int y=0;y<900;y+=4)
+            for(int x=0;x<1600;x+=4)
+                Check(restored.GetPixel(x,y)==original.GetPixel(x,y),"stale weather after partial upload");
+        }
+        Console.WriteLine("PASS: local animal overlay, rain and snow batches, clear sky restored");
     }
 
     static void CheckCoverage()
@@ -694,7 +778,9 @@ internal static class Checks
         if(args.Contains("--store-media")) return StoreCapture.Run(args);
         if(args.Contains("--soak-seconds")) return SoakTests.Run(args);
         if(args.Contains("--balance")) return FishingTests.Balance();
+        if(args.Contains("--dock-motion")) { Wallpaper.CheckDockMotion(); return 0; }
         if(args.Contains("--recovery")) return Wallpaper.CheckRecovery(args.Contains("--interactive"));
+        Wallpaper.CheckDockMotion();
         Storm.SessionSeed=1234;
         if (args.Contains("--storm-reel")) { StormReel(); return 0; }
         if (args.Contains("--reel")) { Reel(); return 0; }
@@ -715,6 +801,7 @@ internal static class Checks
                 System.Threading.SynchronizationContext.SetSynchronizationContext(null);
                 Console.WriteLine("OpenGL: "+gpu.Device);
                 CheckQuality();
+                CheckOverlay();
                 FishingTests.Render(gpu);
                 Render("spring","2026-04-13T06:52:00+08:00",1,28,Motion.Visitor.Flock);
                 Render("fall","2026-10-24T14:45:00+08:00",1,31,Motion.Visitor.Ducks);
@@ -780,23 +867,51 @@ internal static class Checks
                     var weather=new WeatherReading{weather_code=new[]{0,0,63,73}[i],cloud_cover=i<2?9:95};
                     var scene=new Sky(at,city,weather,season,false,map);
                     game.Water=FishingWater.At(city,at,season,weather,map);
-                    Bitmap banner=null;
-                    if(gpu==null) banner=View.OfflineBanner(scene);
+                    Bitmap banner=panel.BannerBuffer;
+                    if(gpu==null)
+                    {
+                        using(var background=View.BannerBase(scene))
+                            View.DrawBanner(banner,background,new Motion(52){Fishing=false,Enabled=false},scene,1);
+                    }
                     else
                     {
-                        gpu.Draw(scene,motion,1,scene.Wind,banner:b=>banner=b);
+                        gpu.Draw(scene,motion,1,scene.Wind,banner:banner);
+                        int diff=0,samples=0;
                         using(var original=gpu.Snapshot())
                         using(var strip=original.Clone(Landscape.Horizon(original.Size),original.PixelFormat))
                         using(var expected=new Bitmap(strip,808,182))
                         for(int y=5;y<182;y+=16)
                         for(int x=5;x<808;x+=16)
-                            Check(banner.GetPixel(x,y)==expected.GetPixel(x,y),"dock matches desktop frame");
+                        {
+                            var a=banner.GetPixel(x,y);
+                            var b=expected.GetPixel(x,y);
+                            diff+=Math.Abs(a.R-b.R)+Math.Abs(a.G-b.G)+Math.Abs(a.B-b.B);
+                            samples+=3;
+                        }
+                        // GL linear filtering rounds differently from GDI+ scaling.
+                        Check(diff<samples*2,"dock matches desktop crop, mean channel error "+(double)diff/samples);
                     }
                     Check(banner.Size==new Size(808,182) && game.Water.Scene==map,"dock dimensions and water");
                     double light=Luma(banner,20,10,788,160);
                     if(i==0) daylight=light;
                     if(i==1) Check(daylight>light+15,"dock responds to night");
-                    panel.SetBanner(map,banner);
+                    panel.ShowBanner(map);
+                    if(gpu!=null && map==WaterScene.Stream && i==3)
+                    {
+                        var previous=panel.SampleBanner();
+                        int changed=0;
+                        var watch=System.Diagnostics.Stopwatch.StartNew();
+                        for(int n=1;n<=12;n++)
+                        {
+                            double t=1+n/15.0;
+                            gpu.Draw(scene,motion,t,t*scene.Wind,banner:banner);
+                            long sample=panel.SampleBanner();
+                            if(sample!=previous) changed++;
+                            previous=sample;
+                        }
+                        Console.WriteLine("GPU dock: {0}/12 changed frames, {1} ms incl. sampling",changed,watch.ElapsedMilliseconds);
+                        Check(changed==12,"continuous dock animation");
+                    }
                     panel.PaintFrame(g,frame.Size,now+180000);
                     frame.Save("dist/dock-"+(gpu==null?"offline":"gpu")+"-"+map+"-"+i+".png",ImageFormat.Png);
                 }
@@ -810,6 +925,72 @@ internal static class Checks
     {
         CheckDock();
         var instant=DateTimeOffset.Parse("2026-06-21T08:05:00+08:00");
+        Check(Motion.BridgeCar(3,true)<Motion.BridgeCar(12,true) &&
+              Motion.BridgeCar(2,false)>Motion.BridgeCar(7,false),"opposing bridge traffic");
+        Check(Motion.BridgeCar(19,true)<0 && Motion.BridgeCar(19,false)<0,"bridge traffic gaps");
+        foreach(var map in new[]{WaterScene.Stream,WaterScene.River})
+        {
+            var sky=new Sky(instant,city,null,water:map);
+            var drift=new Motion(101);
+            var size=new Size(1280,720);
+            using(var bank=TackleArt.Shore(map,false,0))
+            {
+                Check(bank.Size==new Size(1920,540),"bank atlas dimensions");
+                for(int i=0;i<60;i++)
+                {
+                    double t=6+i*.26;
+                    var foot=Motion.Bobber(sky,t);
+                    Check(bank.GetPixel((int)foot.X,(int)foot.Y-540).A==0,"float in open water "+map);
+                    var area=drift.OverlayBounds(size,sky,t,drift.FloatPose(sky,t));
+                    Check(area.IsEmpty!=Motion.Passing(sky,t),"passage upload bounds "+map);
+                    Check(area.Width*area.Height<size.Width*size.Height/50,"localized passage "+map);
+                }
+                Check(!Motion.Passing(sky,102),"quiet channel "+map);
+                if(map==WaterScene.River)
+                {
+                    // Isolate each overlay at a time when the other one is absent.
+                    var ship=drift.OverlayBounds(size,sky,64,drift.FloatPose(sky,64));
+                    Check(ship.Width>size.Width*.15 && ship.Height>size.Height*.07,
+                        "freighter has a substantial profile at mid-channel");
+                    bool left=false,right=false;
+                    for(int seed=0;seed<16;seed++)
+                    {
+                        var flock=new Motion(seed);
+                        flock.Begin(Motion.Visitor.Ducks,110);
+                        var first=flock.OverlayBounds(size,sky,113,flock.FloatPose(sky,113));
+                        var last=flock.OverlayBounds(size,sky,136,flock.FloatPose(sky,136));
+                        left|=first.X>last.X;
+                        right|=first.X<last.X;
+                        for(int step=3;step<=26;step++)
+                        {
+                            var rect=flock.OverlayBounds(size,sky,110+step,flock.FloatPose(sky,110+step));
+                            Check(!rect.IsEmpty && rect.Top>ship.Bottom+20 && rect.Right<size.Width*.56,
+                                "ducks stay inshore, clear of freighter and line");
+                        }
+                    }
+                    Check(left && right,"both duck directions");
+                }
+                if(map==WaterScene.Stream)
+                {
+                    var entry=Motion.Passage(sky,0);
+                    var bend=Motion.Passage(sky,2);
+                    var exit=Motion.Passage(sky,10);
+                    var downstream=Motion.Passage(sky,15);
+                    Check(bend.Y-entry.Y>2*Math.Abs(bend.X-entry.X),"stream approaches through arch");
+                    Check(downstream.X-exit.X>5*Math.Abs(downstream.Y-exit.Y),"stream turns downstream");
+                    using(var art=new Bitmap(typeof(Motion).Assembly.GetManifestResourceStream("stream.png")))
+                    for(int step=0;step<=230;step++)
+                    {
+                        var point=Motion.Passage(sky,step/10.0);
+                        int px=(int)(point.X*1.92), py=(int)(point.Y*1080/420);
+                        var row=art.GetPixel((int)(point.X*2.048),1151);
+                        int edge=611+row.R-row.B;
+                        Check(point.Y*1152/420>edge,"leaves clear the far bank");
+                        Check(bank.GetPixel(px,py-540).A<140,"leaves clear exposed rocks");
+                    }
+                }
+            }
+        }
         string tag=gpu==null ? "software" : "gpu";
         var motion=new Motion(77);
         var hashes=new System.Collections.Generic.HashSet<long>();

@@ -19,6 +19,10 @@ welcome.weather	默认离线模拟。选好城市后，可自愿开启预报同�
 welcome.fish	双击托盘图标打开钓台，可切换自动或手动抛竿。咬钩后有 10 分钟提竿。	按兩下系統匣圖示開啟釣台，可切換自動或手動拋竿。上鉤後有 10 分鐘提竿。	Double-click the tray icon to choose automatic or manual casting. Reel in within 10 minutes of a bite.
 cast.animation	抛竿动画	拋竿動畫	Cast animation
 cast.auto	自动抛竿	自動拋竿	Auto-cast
+lift.auto	自动提竿（50%）	自動提竿（50%）	Auto-reel (50%)
+lift.hint	自动提竿成功率 50%，失败会跑鱼。结果记在垂钓记录里。	自動提竿成功率 50%，失敗時魚會逃走。結果可查看垂釣紀錄。	Auto-reel has a 50% chance. A miss lets the fish escape.
+log.autoMiss	自动提竿失败，鱼跑了。	自動提竿失敗，魚逃走了。	Auto-reel missed. The fish escaped.
+log.autoCatch	自动提竿成功	自動提竿成功	Auto-reeled
 cast.ready	等待抛竿	等待拋竿	Ready to cast
 cast.go	抛竿	拋竿	Cast
 cast.key	抛竿  ·  空格	拋竿  ·  空白鍵	Cast  ·  Space
@@ -207,7 +211,21 @@ fish.wishes	本竿许愿流星  {0} / 3	本竿許願流星  {0} / 3	Wishing star
 guide.secret	珍藏	珍藏	Rare
 guide.best	{0}     /     {1} 尾     /     最重 {2}	{0}     /     {1} 尾     /     最重 {2}	{0}     /     Caught  {1}     /     Best  {2}
 guide.hint	偏好     {0}	偏好     {0}	Prefers   {0}
-basket.count	{0} 尾   ·   可售 {1} 湖币    ·    售出后保留图鉴和纪录	{0} 尾   ·   可售 {1} 湖幣    ·    售出後保留圖鑑和紀錄	{0} fish   ·   Value  {1} coins   ·   Selling keeps your records
+basket.count	{0} 尾   ·   可售 {1} 湖币	{0} 尾   ·   可售 {1} 湖幣	{0} fish   ·   {1} coins
+basket.batch	批量售卖	批次販售	Multi-select
+basket.all	一键售卖	全部售出	Sell all
+basket.selected	已选 {0} 尾   ·   +{1} 湖币	已選 {0} 尾   ·   +{1} 湖幣	{0} selected   ·   +{1} coins
+basket.selectAll	全选	全選	Select all
+basket.clear	清空选择	取消全選	Clear
+basket.sellSelected	卖出所选	賣出所選	Sell selected
+basket.reviewAll	售出全部 {0} 尾鱼获？	售出全部 {0} 尾漁獲？	Sell all {0} fish?
+basket.review	售出选中的 {0} 尾鱼获？	售出選取的 {0} 尾漁獲？	Sell {0} selected fish?
+basket.special	含 {0} 尾稀有鱼和 {1} 尾神话鱼	含 {0} 尾稀有魚和 {1} 尾神話魚	Includes {0} rare and {1} mythic fish
+basket.rare	含 {0} 尾稀有鱼	含 {0} 尾稀有魚	Includes {0} rare fish
+basket.mythic	含 {0} 尾神话鱼	含 {0} 尾神話魚	Includes {0} mythic fish
+basket.records	售出后仍保留图鉴和个人纪录	售出後仍保留圖鑑和個人紀錄	Your fish guide and personal records will stay intact.
+basket.soldMany	已售出 {0} 尾鱼获，获得 {1} 湖币	已售出 {0} 尾漁獲，獲得 {1} 湖幣	Sold {0} fish for {1} coins
+basket.failed	未能售出，鱼获和余额未变	未能售出，漁獲和餘額未變	Sale failed. Your catches and balance are unchanged.
 basket.empty	还没有鱼获	還沒有漁獲	No catches yet
 basket.help	上鱼时，单击托盘图标或在面板按空格提竿。	上鉤時，按一下系統匣圖示或在面板按空白鍵提竿。	When a fish bites, click the tray icon or press Space in this panel.
 basket.back	回到钓台	回到釣台	Back to dock

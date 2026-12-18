@@ -40,6 +40,81 @@ internal sealed partial class Wallpaper
         }
     }
 
+    // A transparent off-screen host keeps the dock visible to WinForms without
+    // touching Explorer. Feed a pair of simulated monitors at 15 Hz.
+    internal static void CheckDockMotion()
+    {
+        using(var app=new Wallpaper(true,"",new RenderOptions{WallpaperOff=true,FrameLimit=15}))
+        using(var parent=new RaisedDesktop{ShowInTaskbar=false,Opacity=0,StartPosition=FormStartPosition.Manual,
+            Location=new Point(-30000,-30000),ClientSize=new Size(900,650)})
+        using(var panel=new FishDialog(app.game,delegate{}){TopLevel=false,Parent=parent,Location=Point.Empty})
+        {
+            app.timer.Stop();
+            app.nextCheck=app.nextCoverage=double.MaxValue;
+            app.desktop.Refresh=false;
+            app.game.Data.LegacyStage=3;
+            app.scene=app.saved=new SceneOptions{Water=WaterScene.Stream,Season=SeasonChoice.Winter,
+                Weather=WeatherChoice.Snow,Minute=1300};
+            app.UpdateSky();
+            app.fishingDialog=panel;
+            parent.Show();
+            panel.Show();
+            var h=parent.Handle;
+            var layout=new DesktopHost(h,IntPtr.Zero,h);
+            var bounds=parent.RectangleToScreen(new Rectangle(0,0,640,360));
+            var a=new View(layout,bounds,17);
+            app.views.Add(a);
+            var b=new View(layout,bounds,18);
+            app.views.Add(b);
+            a.SetSky(app.sky); b.SetSky(app.sky);
+            app.graphics.WallpaperOff=false;
+            int frames=0;
+            for(int i=0;i<12;i++)
+            {
+                if(i==6) a.SetPaused(true);
+                app.Tick(null,EventArgs.Empty);
+                foreach(var v in app.views)
+                {
+                    var receive=v.NextBanner;
+                    if(receive==null) continue;
+                    RequireRecovery(!v.Paused,"no capture from paused screen");
+                    v.NextBanner=null;
+                    RequireRecovery(receive.Target==panel.BannerBuffer,"reuse the dock buffer");
+                    receive.Ready();
+                    frames++;
+                }
+                System.Threading.Thread.Sleep(67);
+            }
+            Console.WriteLine("Dock received {0}/12 desktop frames",frames);
+            RequireRecovery(frames==12,"dock must follow successive frames across monitor changes");
+            b.SetPaused(true);
+            app.UpdateSky();
+            var watch=Stopwatch.StartNew();
+            int changed=0;
+            long previous=0;
+            while(watch.ElapsedMilliseconds<1250)
+            {
+                app.Tick(null,EventArgs.Empty);
+                Application.DoEvents();
+                long sample=panel.SampleBanner();
+                if(sample!=previous) changed++;
+                previous=sample;
+                System.Threading.Thread.Sleep(app.timer.Interval);
+            }
+            Console.WriteLine("Dock with both screens paused: {0} distinct samples",changed);
+            RequireRecovery(changed>=5 && a.Paused && b.Paused,"animated fallback without waking monitors");
+            panel.CheckBannerFocus();
+            app.graphics.WallpaperOff=true;
+            app.Tick(null,EventArgs.Empty);
+            RequireRecovery(app.timer.Interval<=67 && app.views.All(v=>v.Paused),"dock refreshes with wallpaper off");
+            panel.ShowPage(1);
+            app.Tick(null,EventArgs.Empty);
+            RequireRecovery(app.bannerRequest==null && app.bannerBase==null,"stop when leaving the dock");
+            RequireRecovery(app.timer.Interval==250,"return to idle timer");
+            app.fishingDialog=null;
+        }
+    }
+
     // No test views, visible windows, user settings writes or real shell changes.
     internal static void CheckFishingOnly()
     {
@@ -119,6 +194,16 @@ internal sealed partial class Wallpaper
             app.UpdateBite(FishingGame.Now,motion);
             RequireRecovery(!motion.Casting && motion.LineOut && app.animateCast.Checked,"no replay on enable");
             app.graphics.WallpaperOff=true;
+            RequireRecovery(!app.automaticLift.Checked && app.automaticLift.Available,"tray manual lift default");
+            app.automaticLift.PerformClick();
+            RequireRecovery(app.automaticLift.Checked && d.AutoLift && d.ManualCast,"independent tray auto-reel");
+            d.Due=FishingGame.Now-100;
+            app.Tick(null,EventArgs.Empty);
+            RequireRecovery(app.game.Ready && d.Hook==null && d.Escaped+d.Bag.Count==2 && bites==1 &&
+                app.catchShow==null && app.fishingDialog==null && app.quickLift.Text==Ui.S("cast.go"),
+                "one silent auto-reel without wallpaper or auto-cast");
+            app.automaticLift.PerformClick();
+            RequireRecovery(!app.automaticLift.Checked && !d.AutoLift && app.game.Ready,"tray switch off");
         }
         Console.WriteLine("PASS: wallpaper off, no desktop retries, tray bite, re-enable, land and recast");
     }
@@ -188,10 +273,10 @@ internal sealed partial class Wallpaper
         foreach(var v in views)
         {
             double delay=v.Step(200,true,options,false);
-            double expected=v==views[0] ? .042 : v.Accelerated ? .075 : .160;
-            RequireRecovery(Math.Abs(delay-expected)<.000001,"wildlife only accelerates its own display");
+            double expected=(v==views[0] || v.Accelerated) ? .042 : .160;
+            RequireRecovery(Math.Abs(delay-expected)<.000001,"steady GPU water and local software wildlife cadence");
             delay=v.Step(201,true,options,true);
-            RequireRecovery(Math.Abs(delay-.042)<.000001,"shared motion accelerates every display");
+            RequireRecovery(Math.Abs(delay-.042)<.000001,"shared motion cadence on every display");
         }
         Console.WriteLine("PASS: independent automatic wildlife cadence and shared weather/bite cadence");
     }
@@ -321,6 +406,7 @@ internal sealed partial class Wallpaper
             CheckMenu(normalMenu,code);
             RequireRecovery(Ui.Choice==code && more.Text==Ui.S("tray.more")+"    v"+AppVersion.Number &&
                 fishingOptions.Text==Ui.S("tray.fishingOptions") && alerts.Text==Ui.S("alert.switch") &&
+                automaticLift.Text==Ui.S("lift.auto") &&
                 autoPause.Text==Ui.S("tray.autoPause") && skyInfo.Text==Ui.S("tray.sky").Replace("&","&&") &&
                 language.DropDownItems[0].Text==Ui.S("app.system") &&
                 language.DropDownItems.Cast<ToolStripMenuItem>().Single(i=>i.Checked).Tag.ToString()==code,"tray languages");
@@ -478,5 +564,34 @@ internal sealed partial class Wallpaper
         RequireRecovery(game.Data==state && state.Start==cast && state.Due==due && stock.SequenceEqual(state.Stock),
             "fishing state unchanged");
         Console.WriteLine("PASS: 12 rebuilds, retained cast and bait");
+    }
+}
+
+internal sealed partial class FishDialog
+{
+    internal void CheckBannerFocus()
+    {
+        using(var image=new Bitmap(ClientSize.Width,ClientSize.Height))
+        using(var g=Graphics.FromImage(image))
+        {
+            PaintFrame(g,ClientSize,FishingGame.Now);
+            var message=new Message();
+            ProcessCmdKey(ref message,Keys.Tab);
+            var original=hits.ToArray();
+            int index=focus;
+            var clip=BannerBounds();
+            g.SetClip(clip);
+            using(var paint=new PaintEventArgs(g,clip)) OnPaint(paint);
+            if(index<0 || focus!=index || !hits.SequenceEqual(original))
+                throw new Exception("Dock repaint changed keyboard focus or click targets");
+        }
+    }
+    internal long SampleBanner()
+    {
+        long sample=0;
+        if(banner!=null)
+            for(int y=10;y<182;y+=7)
+            for(int x=10;x<808;x+=9) sample=unchecked(sample*31+banner.GetPixel(x,y).ToArgb());
+        return sample;
     }
 }

@@ -50,7 +50,7 @@ function Assert-GameBinary {
     }
     $resources=$assembly.GetManifestResourceNames()
     foreach ($name in @('astronomy.dll','HYG.bin','cities.gz','ui.tsv','Lake.frag','fish.png','fish.txt','tackle.png','water-cards.jpg',
-                        'seats.png','bare.png','sea-bare.png','coast.png','stream.png','estuary.png','terrain.png','woods.png','noise.png',
+                        'seats.png','bare.png','sea-bare.png','estuary-bank.png','stream-bank.png','coast.png','stream.png','estuary.png','terrain.png','woods.png','noise.png',
                         'LakeView.ico','Bite.ico','rig-0.png','rig-1.png','rig-2.png','rig-3.png','bait-dishes.png')) {
         if ($resources -cnotcontains $name) { throw "Missing embedded resource: $name" }
     }

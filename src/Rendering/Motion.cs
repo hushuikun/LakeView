@@ -60,11 +60,275 @@ internal sealed class Motion
     internal Rectangle Dirty(Size size, Sky sky)
     {
         if (Falling(sky) || Wishing) return new Rectangle(Point.Empty, size);
-        return Rectangle.FromLTRB(0, (int)(size.Height * (Current == Visitor.Flock ? 0 : 0.53)),
+        return Rectangle.FromLTRB(0, (int)(size.Height * (Current == Visitor.Flock ? 0 : sky.Water==WaterScene.Stream ? .48 : .53)),
             size.Width, Current == Visitor.Fireflies ? size.Height : (int)Math.Ceiling(size.Height * 0.82));
     }
 
-    internal void Draw(Graphics g, Size size, Sky sky, double t, bool gpu = false)
+    // Match channelY in Lake.frag. Progress is projected along the
+    // channel, not screen x: leaves first advance towards the viewer.
+    internal static PointF StreamPoint(double s)
+    {
+        double r=Math.Max(0,1-Math.Max(0,s)/.36);
+        double y=.54+Math.Min(0,s)*1.25+.15*(1-r*r*r)-.017*Sky.Ease((s-.52)/.29);
+        return new PointF((float)(1000*(.19+s-.8*(y-.54))),(float)(420*y));
+    }
+
+    internal static float Channel(double x)
+    {
+        double lo=0,hi=1;
+        for(int i=0;i<10;i++)
+        {
+            double mid=(lo+hi)*.5;
+            if(StreamPoint(mid).X<x*1000)lo=mid;else hi=mid;
+        }
+        return StreamPoint((lo+hi)*.5).Y;
+    }
+
+    internal static bool Passing(Sky sky,double t)
+    {
+        if(sky.Water==WaterScene.River) return t%263<100;
+        return sky.Water==WaterScene.Stream && t%38<23;
+    }
+
+    internal static PointF Passage(Sky sky,double t)
+    {
+        if(sky.Water==WaterScene.River)
+        {
+            double u=t%263/100;
+            return new PointF((float)(1095-1180*u),(float)(274-6*u));
+        }
+        var point=StreamPoint(-.021+.883*(t%38/23));
+        point.X+=1.6f*(float)Math.Sin(t*.62);
+        return point;
+    }
+
+    const float HullStretch=1.24f;
+    static float ShipScale(double t)
+    {
+        return 1.8f*(float)(1.01-.28*(t%263/100));
+    }
+
+    // Include the mast, bow spray, waterline reflection and fading prop wash.
+    static RectangleF ShipBounds(PointF point,double t)
+    {
+        float h=ShipScale(t),w=h*HullStretch;
+        return new RectangleF(point.X-36*w,point.Y-16*h,86*w,22.5f*h);
+    }
+
+    static void DrawPassage(Graphics g,Sky sky,double t)
+    {
+        var point=Passage(sky,t);
+        var saved=g.Save();
+        g.TranslateTransform(point.X,point.Y);
+        bool ship=sky.Water==WaterScene.River;
+        double u=ship ? t%263/100 : t%38/23;
+        int opacity=(int)(255*Sky.Ease(9*Math.Min(u,1-u)));
+        double light=.24+.76*sky.Light;
+        using(var brush=new SolidBrush(Color.FromArgb(opacity,36,52,59)))
+        using(var wake=new Pen(Color.FromArgb(opacity/3,196,217,208),.65f))
+        {
+            if(ship)
+            {
+                float scale=ShipScale(t);
+                g.ScaleTransform(-HullStretch*scale,scale);
+                // Bow spray, two diverging stern wakes and a broken propeller trail.
+                wake.Width=.63f;
+                for(int i=0;i<16;i++) {
+                    float r=(float)((t*.68+i/16.0)%1);
+                    float x=-29-20*r;
+                    wake.Color=Color.FromArgb((int)(opacity*(1-r)*(.13+.81*light)),197,224,218);
+                    float spread=1.1f+4.85f*r+.24f*(float)Math.Sin(3*t+11*r);
+                    g.DrawLine(wake,x,spread,x+4,spread-.4f);
+                    g.DrawLine(wake,x,-spread*.63f,x+4,-spread*.63f+.25f);
+                    g.DrawLine(wake,x,(float)Math.Sin(i*13+t)*r,x+6,0);
+                }
+                // Broken bow wave curls back along the hull.
+                for(int i=0;i<10;i++){
+                    float r=(float)((t*.54+i*.1)%1);
+                    float y=1.05f+3.6f*r+.26f*(float)Math.Sin(9*r+2*t);
+                    float x=30-45*r;
+                    wake.Color=Color.FromArgb((int)(opacity*(1-r)*(.16+.48*light)),212,232,230);
+                    g.DrawLine(wake,x,y,x-4,y+.27f);
+                }
+                g.FillPolygon(brush,new[]{new PointF(-33,-5),new PointF(26,-5),new PointF(36,-6),
+                    new PointF(30,-.4f),new PointF(23,1),new PointF(-30,0)});
+                brush.Color=Color.FromArgb(opacity,(int)(176*light),(int)(66*light),(int)(44*light));
+                g.FillRectangle(brush,-30,-1.8f,59,1.55f);
+                brush.Color=Color.FromArgb(opacity/2,12,27,36);
+                for(int j=0;j<9;j++)g.FillEllipse(brush,-26+j*6.5f,-4.3f,.95f,1.2f);
+                brush.Color=Color.FromArgb((int)(opacity*light*.64),198,207,194);
+                g.FillRectangle(brush,-31,-5.35f,60,.36f);
+                for(int i=0;i<5;i++){
+                    float x=-13+i*8;
+                    int tint=i==1 || i==4 ? 158 : 62;
+                    brush.Color=Color.FromArgb(opacity,(int)(tint*light),(int)((92+i*7)*light),(int)((151-i*19)*light));
+                    g.FillRectangle(brush,x,-8,7.7f,3.4f);
+                    brush.Color=Color.FromArgb(opacity/2,15,32,44);
+                    g.FillRectangle(brush,x+6.95f,-8,.75f,3.4f);
+                    g.FillRectangle(brush,x,-5,7.7f,.4f);
+                    brush.Color=Color.FromArgb((int)(opacity*.52*light),203,208,184);
+                    g.FillRectangle(brush,x,-8,7.7f,.5f);
+                    for(int k=1;k<4;k++)g.FillRectangle(brush,x+1.8f*k,-7.5f,.34f,2.5f);
+                }
+                brush.Color=Color.FromArgb(opacity,(int)(228*light),(int)(223*light),(int)(192*light));
+                g.FillRectangle(brush,-29,-11,15,6);
+                g.FillRectangle(brush,-25,-16,.44f,6);
+                g.FillRectangle(brush,-27,-14.65f,5,.35f);
+                g.FillRectangle(brush,-23,-15.3f,.32f,2.6f);
+                g.FillRectangle(brush,-30,-8.2f,17,.35f);
+                g.FillRectangle(brush,30,-9,.6f,5);
+                g.FillRectangle(brush,-32,-6,62,.55f);
+                brush.Color=Color.FromArgb(opacity,33,51,58);
+                g.FillRectangle(brush,-30,-12,17,1);
+                g.FillRectangle(brush,-32,-10,2,5);
+                for(int j=0;j<4;j++)g.FillRectangle(brush,-28+3.5f*j,-10,2.6f,1.8f);
+                // Raised bridge, aft funnel and handrail along the foredeck.
+                brush.Color=Color.FromArgb(opacity,(int)(161*light),(int)(167*light),(int)(151*light));
+                g.FillRectangle(brush,-26,-13.4f,8,1.5f);
+                g.FillRectangle(brush,-32,-11.4f,2,1.5f);
+                g.FillRectangle(brush,24,-7.6f,8,.45f);
+                for(int j=0;j<4;j++)g.FillRectangle(brush,24+j*2.5f,-7.5f,.36f,2.3f);
+                brush.Color=Color.FromArgb((int)(opacity*.67*(1-sky.Light)),255,190,106);
+                g.FillRectangle(brush,-21,-10,2.4f,1.5f);
+                wake.Color=Color.FromArgb((int)(opacity*.55*light),225,236,223);
+                g.DrawLine(wake,33,-2,28,1);
+                g.DrawLine(wake,28,1,20,1.7f);
+                brush.Color=Color.FromArgb(opacity,255,201,109);
+                g.FillEllipse(brush,-25.4f,-16,1.3f,1.1f);
+                // Short, staggered fragments of hull and cabin reflection.
+                for(int row=0;row<5;row++)
+                for(int j=0;j<9;j++)
+                {
+                    double phase=t*2.2+row*4.7+j*1.71;
+                    float x=-30+j*6.3f+1.6f*(float)Math.Cos(phase*.71);
+                    float y=1+row*.98f+.44f*(float)Math.Sin(phase);
+                    int a=(int)(opacity*(.38-.065*row)*(.8+.2*Math.Cos(phase)));
+                    brush.Color=row==1 ? Color.FromArgb(a,112,54,44) : Color.FromArgb(a,21,42,54);
+                    g.FillEllipse(brush,x,y,7+2*(float)Math.Sin(phase*.63),1.07f);
+                }
+            }
+            else
+            {
+                for(int i=0;i<3;i++) {
+                    float x=i*6-7,y=(float)(i*1.4+Math.Sin(t*2+i));
+                    g.DrawEllipse(wake,x-2,y-1,6,2);
+                    brush.Color=Color.FromArgb(opacity,(int)((182+48*sky.Autumn)*light),(int)((153-51*sky.Autumn)*light),35);
+                    g.FillEllipse(brush,x,y-1,3.4f,1.6f);
+                }
+            }
+        }
+        g.Restore(saved);
+    }
+
+    private float JumpOrigin(Sky sky)
+    {
+        if(sky.Water==WaterScene.Stream) return 777+((int)jumpX%117)-direction*range*.5f;
+        if(sky.Water==WaterScene.River && jumpX<730) return 730;
+        return jumpX;
+    }
+
+    private float DuckOffset(Sky sky,double progress)
+    {
+        if(sky.Water==WaterScene.Stream) return (direction>0 ? 291 : -202)-(float)(100*progress);
+        if(sky.Water==WaterScene.River) return direction>0 ? 47 : -148;
+        return 0;
+    }
+
+    // The near lane stays in open water, left of the line and landing site.
+    // These coordinates are in the same mirrored space as the duck sprites.
+    private PointF DuckLead(Sky sky,double p)
+    {
+        float x=(float)((direction>0 ? 190 : 690)+185*p)+DuckOffset(sky,p);
+        float y=244+height/10;
+        if(sky.Water==WaterScene.Stream)y+=42;
+        if(sky.Water==WaterScene.River)y+=66+9*(float)Math.Sin(Math.PI*p);
+        return new PointF(x,y);
+    }
+
+    // Bounds of CPU artwork in the GPU overlay. The rain streaks and flakes
+    // have their own batch. Keep room for antialiasing and reflected wakes.
+    internal Rectangle OverlayBounds(Size size,Sky sky,double t,Pose pose)
+    {
+        if(Wishing) return new Rectangle(Point.Empty,size);
+        RectangleF area=RectangleF.Empty;
+        if(sky.Weather!=null && sky.Weather.Rain)
+            area=sky.Water==WaterScene.Stream ? new RectangleF(178,225,568,125) : new RectangleF(198,225,548,125);
+        if(Passing(sky,t))
+        {
+            var point=Passage(sky,t);
+            var rectPass=sky.Water==WaterScene.River ? ShipBounds(point,t)
+                                                    : new RectangleF(point.X-13,point.Y-5,29,14);
+            area=area.IsEmpty ? rectPass : RectangleF.Union(area,rectPass);
+        }
+        if(Casting)
+        {
+            var end=pose.RodEnd;
+            var foot=pose.Foot;
+            var cast=RectangleF.FromLTRB((Math.Min(end.X,foot.X)-60)*1000/1920,
+                (Math.Min(end.Y,foot.Y)-64)*420/1080,(Math.Max(end.X,foot.X)+60)*1000/1920,
+                (Math.Max(end.Y,foot.Y)+68)*420/1080);
+            area=area.IsEmpty ? cast : RectangleF.Union(area,cast);
+        }
+        if(Enabled && Current!=Visitor.None)
+        {
+            double p=(t-start)/duration;
+            RectangleF animal;
+            switch(Current)
+            {
+                case Visitor.Flock:
+                    animal=new RectangleF((float)(-30+p*1210)-190,height-60,220,120);
+                    break;
+                case Visitor.Ducks:
+                    var lead=DuckLead(sky,p);
+                    animal=sky.Water==WaterScene.River ? new RectangleF(lead.X-89,lead.Y-19,109,31)
+                                                      : new RectangleF(lead.X-100,lead.Y-22,125,36);
+                    break;
+                case Visitor.Fireflies: animal=new RectangleF(0,322,1000,98);break;
+                default:
+                    animal=new RectangleF((JumpOrigin(sky)+direction*range*.5f-270)*1000/1920,176,285,166);
+                    break;
+            }
+            if(direction<0 && Current!=Visitor.LeapingFish) animal.X=1000-animal.Right;
+            area=area.IsEmpty ? animal : RectangleF.Union(area,animal);
+        }
+        if(area.IsEmpty) return Rectangle.Empty;
+        var rect=Rectangle.FromLTRB((int)Math.Floor(area.Left*size.Width/1000)-2,
+            (int)Math.Floor(area.Top*size.Height/420)-2,(int)Math.Ceiling(area.Right*size.Width/1000)+2,
+            (int)Math.Ceiling(area.Bottom*size.Height/420)+2);
+        rect.Intersect(new Rectangle(Point.Empty,size));
+        // A flock exactly tangent to a viewport edge can produce a zero-width
+        // intersection with a nonzero origin. Rectangle.IsEmpty misses it.
+        return rect.Width>0 && rect.Height>0 ? rect : Rectangle.Empty;
+    }
+
+    // Perspective scale increases linearly along the deck. Exponential
+    // screen travel keeps the world speed constant as a car approaches.
+    internal static double BridgeCar(double t,bool approaching)
+    {
+        double phase=approaching ? (t+1)%27/18 : (t+12)%39/21;
+        if(phase>=1)return -100;
+        double scale=.24*Math.Pow(8.9,approaching ? phase : 1-phase);
+        return 946+(scale-.24)/.00168;
+    }
+
+    static void BridgeTraffic(Graphics g,Sky sky,double t)
+    {
+        var saved=g.Save();
+        g.ScaleTransform(1000f/2048,420f/1152);
+        for(int i=0;i<2;i++)
+        {
+            float x=(float)BridgeCar(t,i==0);
+            if(x<0)continue;
+            float k=.24f+.00168f*(x-946), y=606-61*k;
+            g.FillRectangle(i==0 ? Brushes.SlateGray : Brushes.DarkSlateGray,x-6*k,y-3*k,12*k,3*k);
+            g.FillRectangle(Brushes.DarkSlateGray,x-3*k,y-4*k,6*k,1*k);
+            if(sky.Light<.65)g.FillEllipse(i==0 ? Brushes.LemonChiffon : Brushes.OrangeRed,
+                x+(i==0 ? 4 : -6)*k,y-2.6f*k,2*k,1.6f*k);
+        }
+        g.Restore(saved);
+    }
+
+    internal void Draw(Graphics g, Size size, Sky sky, double t, bool gpu = false, bool particles = true)
     {
         var state = g.Save();
         g.ScaleTransform(size.Width / 1000f, size.Height / 420f);
@@ -90,6 +354,7 @@ internal sealed class Motion
                 g.Restore(local);
             }
         }
+        if (!gpu && sky.Water==WaterScene.River) BridgeTraffic(g,sky,t);
         if (!gpu) using (var shimmer = new Pen(Color.White, 0.56f))
         {
             for (int i = 0; i < 125; ++i)
@@ -97,17 +362,23 @@ internal sealed class Motion
                 double phase = t * (0.8 + noise[i]) + i * 2.4;
                 float x = (float)(230 + 488 * noise[i + 140] + 3 * Math.Sin(phase));
                 float y = (float)(232 + 90 * noise[i + 290]);
-                if(sky.Water==WaterScene.Stream) { y+=16; x+=8*(float)Math.Sin(.43*t+i); }
+                if(sky.Water==WaterScene.Stream) {
+                    var point=StreamPoint(.054+.75*noise[i+140]+.021*((phase+Math.PI)%(2*Math.PI)-Math.PI));
+                    x=point.X;
+                    y=point.Y+(float)(noise[i+290]-.5)*18;
+                }
                 if(sky.Water==WaterScene.River)
                 {
                     // Drift downstream and wrap only when the glint has faded out.
-                    x+=32*(float)((phase+Math.PI)%(2*Math.PI)-Math.PI);
+                    x=150+660*(float)noise[i+140]-22*(float)((phase+Math.PI)%(2*Math.PI)-Math.PI);
+                    y+=19;
                 }
                 if(sky.Water==WaterScene.Sea) y+=3*(float)Math.Sin(.94*t+x*.027+i);
                 shimmer.Color = Color.FromArgb((int)((34 + sky.Light * 38) * (1 + Math.Cos(phase))), 255, 250, 219);
                 g.DrawLine(shimmer, x, y, x + 1 + 10 * (float)noise[i + 445], y);
             }
         }
+        if(Passing(sky,t)) DrawPassage(g,sky,t);
         if (!gpu || Casting) FloatOnLake(g, sky, t, gpu);
         if (sky.Weather != null && sky.Weather.Rain)
         {
@@ -118,10 +389,15 @@ internal sealed class Motion
                 int sample = (int)(wave % (thunder ? 1880 : 1960)) + i;
                 float x = 215 + (float)noise[sample] * 513;
                 float y = 236 + (float)noise[sample + 11] * 84;
-                if(sky.Water==WaterScene.Stream) y+=14;
+                if(sky.Water==WaterScene.Stream) {
+                    var point=StreamPoint(.065+.57*noise[sample]);
+                    x=point.X;
+                    y=point.Y+(float)(noise[sample+11]-.5)*24;
+                }
+                if(sky.Water==WaterScene.River) y+=16;
                 float age = (float)(wave % 1);
                 float radius = (1 + age * 6) * (y - 204) / 105;
-                ring.Color = Color.FromArgb((int)(145 * (1 - age) * (1 - age)), 238, 249, 252);
+                ring.Color = Color.FromArgb((int)((69+60*sky.Light) * (1 - age) * (1 - age)), 238, 249, 252);
                 g.DrawEllipse(ring, x - radius, y - radius * 0.22f, 2 * radius, radius * 0.44f);
             }
         }
@@ -134,13 +410,12 @@ internal sealed class Motion
             if (Current == Visitor.Flock) Flock(g, t, p, aspect, sky.Light);
             if (Current == Visitor.Ducks)
             {
-                if(sky.Water==WaterScene.Stream)g.TranslateTransform(77,18);
-                Ducks(g, t, p, aspect, sky.Light);
+                Ducks(g,t,p,aspect,sky);
             }
             if (Current == Visitor.Fireflies) Fireflies(g, t, p, aspect);
             g.Restore(local);
         }
-        if (Falling(sky)) Precipitation(g, t, aspect, sky.Weather, storm);
+        if (particles && Falling(sky)) Precipitation(g, t, aspect, sky.Weather, storm);
         g.Restore(state);
     }
 
@@ -440,7 +715,7 @@ internal sealed class Motion
         double light=sky.Light;
         var frame=g.Save();
         g.ScaleTransform(1000f/1920,420f/1080);
-        g.TranslateTransform(jumpX,sky.Water==WaterScene.Stream ? Math.Max(690,jumpY) : jumpY);
+        g.TranslateTransform(JumpOrigin(sky),sky.Water==WaterScene.Stream ? 732+jumpY%18 : jumpY);
         g.ScaleTransform(direction,1);
         double age=t-start-.32;
         float s=sizeFactor;
@@ -561,27 +836,37 @@ internal sealed class Motion
         }
     }
 
-    private void Ducks(Graphics g, double t, double p, float aspect, double light)
+    private void Ducks(Graphics g, double t, double p, float aspect, Sky sky)
     {
+        var lead=DuckLead(sky,p);
+        bool river=sky.Water==WaterScene.River;
+        double light=sky.Light*(sky.Weather!=null && sky.Weather.Rain ? .78 : 1);
         int alpha = (int)(255 * Sky.Ease(Math.Min(p, 1 - p) * 10));
-        using (var body = new SolidBrush(Color.FromArgb(alpha, 74, 58, 50)))
-        using (var breast = new SolidBrush(Color.FromArgb(alpha, 95 + (int)(110 * light), 99 + (int)(94 * light), 102 + (int)(76 * light))))
-        using (var head = new SolidBrush(Color.FromArgb(alpha, 22, 61, 58)))
-        using (var bill = new SolidBrush(Color.FromArgb(alpha, 242, 173, 80)))
-        using (var wake = new Pen(Color.FromArgb(alpha / 2, 233, 237, 218), 0.6f))
+        using (var body = new SolidBrush(Color.FromArgb(alpha,39+(int)(35*light),39+(int)(19*light),44+(int)(6*light))))
+        using (var breast = new SolidBrush(Color.FromArgb(alpha,67+(int)(138*light),79+(int)(114*light),90+(int)(88*light))))
+        using (var head = new SolidBrush(Color.FromArgb(alpha,16+(int)(6*light),36+(int)(25*light),43+(int)(15*light))))
+        using (var bill = new SolidBrush(Color.FromArgb(alpha,110+(int)(132*light),88+(int)(85*light),58+(int)(22*light))))
+        using (var wake = new Pen(Color.White,.7f))
         using (var shade = new SolidBrush(Color.FromArgb(alpha / 3, 21, 52, 63)))
         {
             for (int i = 0; i < count; i++)
             {
                 var saved = g.Save();
-                float x = (float)((direction > 0 ? 190 : 690) + 185 * p - 21 * i + 3 * Math.Sin(i * 3 + t * 0.4));
-                float y = (float)(244 + height / 10 + Math.Sin(t * 0.72 + i) * 1.3 + 4 * Math.Sin(i * 4));
-                g.TranslateTransform(x, y);
-                float scale = i == 0 ? 1.52f : 0.94f;
-                g.ScaleTransform(scale, scale * Math.Min(1, aspect));
-                float tail = (float)(25 + 4 * Math.Sin(3 * t + i));
-                g.DrawBezier(wake, 4, 0, -2, 1, -8, 1, -tail, 4);
-                g.DrawLine(wake, -3, -1, -tail, -3);
+                float x=lead.X-21*i+(float)((river ? 1.4 : 3)*Math.Sin(i*3+t*.4));
+                float y=lead.Y+(float)(Math.Sin(t*.72+i)*1.3+4*Math.Sin(i*4));
+                g.TranslateTransform(x,y);
+                float scale=i==0 ? 1.52f : .94f;
+                if(river)scale*=.80f+.10f*(float)Sky.Ease((y-310)/26);
+                g.ScaleTransform(scale,scale*Math.Min(1,aspect));
+                // Short, fading ripples behind each foot, offset in phase.
+                for(int side=-1;side<=1;side+=2)
+                for(int j=0;j<3;j++)
+                {
+                    float phase=(float)((t*1.35+i*.31+side*.17+j/3.0+1)%1);
+                    float dx=-4-12*phase, dy=side*(.95f+2.4f*phase);
+                    wake.Color=Color.FromArgb((int)(alpha*(.18+.29*light)*(1-phase)),190,214,222);
+                    g.DrawBezier(wake,dx,dy,dx-1,dy,dx-3,dy+.7f*side,dx-4,dy+.68f*side);
+                }
                 g.FillEllipse(shade, -9, 0, 17, 2.4f);
                 g.FillEllipse(breast, -7, -5, 14, 5.5f);
                 g.FillEllipse(body, -7.6f, -5, 10.5f, 4);
@@ -608,7 +893,8 @@ internal sealed class Motion
         }
     }
 
-    private void Precipitation(Graphics g, double t, float aspect, WeatherReading weather, Storm storm)
+    internal void Precipitation(Graphics g, double t, float aspect, WeatherReading weather, Storm storm,
+        GpuScene.Particles batch=null)
     {
         bool snow = weather.Snow;
         bool thunder = weather.weather_code >= 95;
@@ -617,8 +903,8 @@ internal sealed class Motion
         // Integrate the gust rather than multiplying elapsed time by the
         // changing wind speed, so the streaks keep moving continuously.
         double push = thunder ? 128*t - 64*Math.Cos(.68*t) - 20*Math.Cos(1.21*t+.6) - 56*Math.Cos(.23*t+1) : 0;
-        using (var rain = new Pen(Color.FromArgb(95, 217, 233, 243), 0.65f))
-        using (var flake = new SolidBrush(Color.FromArgb(188, 244, 249, 255)))
+        using (var rain = batch==null && !snow ? new Pen(Color.FromArgb(95, 217, 233, 243), 0.65f) : null)
+        using (var flake = batch==null && snow ? new SolidBrush(Color.FromArgb(188, 244, 249, 255)) : null)
         for (int i = 0; i < n; i++)
         {
             double depth = noise[i + 630];
@@ -630,17 +916,34 @@ internal sealed class Motion
                 double cross = .23+.09*depth;
                 double slope = cross + (48+160*storm.Gust)/fall;
                 float px = (float)((noise[i+1310]*1090 + push + y*cross + 1090)%1090-45);
-                float length = (float)((3.2+10.3*depth)*(.89+.39*storm.Gust));
+                float length = (float)((2.2+6.5*depth*depth)*(.89+.39*storm.Gust));
                 double fade = Sky.Ease((density-i)/48);
-                rain.Width = (float)(.32+.53*depth);
-                rain.Color = Color.FromArgb((int)(fade*(47+52*depth+20*storm.Flash)),201,222,242);
+                float width=(float)(.27+.36*depth);
+                int alpha=(int)(fade*(38+46*depth+24*depth*depth*depth+17*storm.Flash));
+                if(batch!=null) { batch.Drop(px,y,length*(float)slope,length,width,alpha); continue; }
+                rain.Width = width;
+                rain.Color = Color.FromArgb(alpha,201,222,242);
                 g.DrawLine(rain,px,y,px+length*(float)slope,y+length);
                 continue;
             }
             float x = (float)((noise[i + 1310] * 1040 + (snow ? 21 : 2) * Math.Sin(i + t * 0.6) - y * 0.12 + 1040) % 1040 - 20);
-            float r = (float)(0.6 + depth * 2.3);
-            if (snow) g.FillEllipse(flake, x, y, r, r * aspect);
-            else g.DrawLine(rain, x, y, x - r * 0.52f, y + r * 4);
+            if(snow)
+            {
+                float r=(float)(.6+depth*2.3);
+                if(batch!=null)batch.Flake(x,y,r);
+                else g.FillEllipse(flake,x,y,r,r*aspect);
+                continue;
+            }
+            float span=(float)(1.7+5.2*depth*depth);
+            float thickness=(float)(.24+.32*depth);
+            int opacity=(int)(36+42*depth+32*depth*depth*depth);
+            if(batch!=null)batch.Drop(x,y,-span*.12f,span,thickness,opacity);
+            else
+            {
+                rain.Width=thickness;
+                rain.Color=Color.FromArgb(opacity,217,233,243);
+                g.DrawLine(rain,x,y,x-span*.12f,y+span);
+            }
         }
     }
 }

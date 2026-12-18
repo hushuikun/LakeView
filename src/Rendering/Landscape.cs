@@ -302,7 +302,7 @@ internal static class Landscape
         double light=scene.Light;
         Color water=Mix(Rgb(0x142944),Rgb(sea ? 0x126387 : stream ? 0x296f65 : 0x448494),light);
         water=Mix(water,haze,.27*cover+.13*scene.Warmth);
-        Wash(g,new RectangleF(0,222,1000,200),Mix(water,haze,sea ? .32 : .57),water);
+        Wash(g,new RectangleF(0,stream ? 192 : 222,1000,stream ? 230 : 200),Mix(water,haze,sea ? .32 : .57),water);
         using(var input=typeof(Landscape).Assembly.GetManifestResourceStream(SceneOptions.Panorama(scene.Water)))
         using(var art=new Bitmap(input))
         {
@@ -315,8 +315,21 @@ internal static class Landscape
                 int[] edge=new int[w];
                 for(int x=0;x<w;x++)
                 {
-                    edge[x]=611+((data[(h-1)*w+x]>>16)&255);
+                    int row=data[(h-1)*w+x];
+                    edge[x]=611+((row>>16)&255)-(stream ? row&255 : 0);
                     data[(h-1)*w+x]=0;
+                }
+                Color upstream=Mix(water,haze,.22);
+                if(stream)
+                {
+                    for(int x=0;x<w;x++)
+                    {
+                        int span=data[(h-2)*w+x];
+                        int start=500+((span>>16)&255), end=500+((span>>8)&255);
+                        for(int y=start;y<end && y<edge[x];y++)
+                            data[y*w+x]=upstream.ToArgb();
+                        data[(h-2)*w+x]=0;
+                    }
                 }
                 double sun=light*(1-.27*cover),warm=scene.Warmth*(1-cover);
                 double red=.09+sun*(.97+.16*warm),green=.16+sun*(.88-.33*warm),blue=.29+sun*(.72-.55*warm);
@@ -335,14 +348,25 @@ internal static class Landscape
                     int bb=(int)(b*blue+snow*144+lamp*41+10);
                     data[k]=(p&unchecked((int)0xff000000)) | Math.Min(255,rr)<<16 | Math.Max(0,Math.Min(255,gg))<<8 | Math.Min(255,bb);
                 }
-                for(int y=611;y<1020;y++)
+                for(int y=stream ? 530 : 611;y<1020;y++)
                 for(int x=0;x<w;x++)
                 {
                     int depth=y-edge[x];
                     if(depth<0 || depth>=295) continue;
                     int ripple=(samples[(y*173+x/19)&65535]-128)*(3+depth/8)/128;
-                    int p=data[(edge[x]-1-Math.Abs(depth+ripple))*w+x];
+                    int plane=edge[x];
+                    if(stream && x<760)
+                        plane+=(int)((545-plane)*Sky.Ease((760-x)/180.0));
+                    int p=data[(Math.Min(edge[x]-1,plane-1-Math.Abs(y-plane+ripple)))*w+x];
                     int alpha=(int)((uint)p>>24)*(295-depth)/ (sea ? 606 : 433);
+                    if(stream && y<660)
+                    {
+                        double weight=Sky.Ease((y-555)/105.0);
+                        int opacity=(int)(255+(alpha-255)*weight);
+                        var blend=Mix(upstream,Color.FromArgb(p),weight*alpha/Math.Max(1,opacity));
+                        data[y*w+x]=(opacity<<24)|(blend.ToArgb()&0xffffff);
+                        continue;
+                    }
                     data[y*w+x]=(alpha<<24)|(p&0xffffff);
                 }
                 Marshal.Copy(data,0,bits.Scan0,data.Length);
@@ -355,7 +379,8 @@ internal static class Landscape
         for(int k=0;k<1300;k++)
         {
             int x=rng.Next(1000), y=rng.Next(224,390);
-            if(stream && y<231+53*Math.Pow(Math.Abs(x-500)/500.0,2))continue;
+            if(stream && (x<220 || Math.Abs(y-Motion.Channel(x/1000.0))>14))continue;
+            if(scene.Water==WaterScene.River && (y<258 || y>345))continue;
             if(sea && y<229)continue;
             bool shine=Math.Abs(x-(scene.SunStrength>0 ? scene.Sun.X : scene.Moon.X))<(y-210)*.64;
             int glow=shine ? (int)(113*Math.Max(scene.SunStrength,scene.MoonStrength*scene.Fraction)) : 0;

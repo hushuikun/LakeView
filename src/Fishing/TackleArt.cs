@@ -94,13 +94,30 @@ internal static class TackleArt
 
     // Each model has a marine row and an inland row. Only the sea reel
     // follows the grip. Winders, supports and seat boxes stay on the bank.
-    static readonly Lazy<Bitmap>[] sheets=Array.ConvertAll(new[]{0,1,2,3},
-        id=>new Lazy<Bitmap>(()=>Read("rig-"+id+".png")));
-    static readonly Lazy<Bitmap> seats=new Lazy<Bitmap>(()=>Read("seats.png"));
+    // The software renderer can still be finishing a frame when wallpaper is
+    // disabled. Hold the same lock for drawing, decoding and releasing sheets.
+    static readonly Bitmap[] sheets=new Bitmap[4];
+    static Bitmap seats;
+    static Bitmap Sheet(int id)
+    {
+        return sheets[id] ?? (sheets[id]=Read("rig-"+id+".png"));
+    }
+    internal static void ReleaseSheets()
+    {
+        lock(sheets)
+        {
+            for(int i=0;i<sheets.Length;i++)
+            {
+                if(sheets[i]!=null) sheets[i].Dispose();
+                sheets[i]=null;
+            }
+            if(seats!=null) seats.Dispose();
+            seats=null;
+        }
+    }
     static void Part(Graphics g,int model,int u,int v,int x,int y,int w,int h)
     {
-        var sheet=sheets[model].Value;
-        lock(sheet) g.DrawImage(sheet,new Rectangle(x,y,w,h),u,v,w,h,GraphicsUnit.Pixel);
+        lock(sheets) g.DrawImage(Sheet(model),new Rectangle(x,y,w,h),u,v,w,h,GraphicsUnit.Pixel);
     }
     internal static Bitmap Pole(int gear,bool sea)
     {
@@ -114,25 +131,29 @@ internal static class TackleArt
     }
     internal static void DrawGrip(Graphics g,int gear,bool sea,ImageAttributes tint)
     {
-        var rod=sheets[Tackle.Model(gear,Tackle.Rod)].Value;
-        lock(rod) g.DrawImage(rod,new Rectangle(1400,600,520,480),200,sea ? 0 : 480,520,480,GraphicsUnit.Pixel,tint);
-        if(!sea) return;
-        var reel=sheets[Tackle.Model(gear,Tackle.Reel)].Value;
-        lock(reel) g.DrawImage(reel,new Rectangle(1550,860,200,180),940,300,200,180,GraphicsUnit.Pixel,tint);
+        lock(sheets)
+        {
+            g.DrawImage(Sheet(Tackle.Model(gear,Tackle.Rod)),new Rectangle(1400,600,520,480),200,sea ? 0 : 480,520,480,GraphicsUnit.Pixel,tint);
+            if(sea) g.DrawImage(Sheet(Tackle.Model(gear,Tackle.Reel)),new Rectangle(1550,860,200,180),940,300,200,180,GraphicsUnit.Pixel,tint);
+        }
     }
     internal static Bitmap Shore(WaterScene water,bool fishing,int rig)
     {
         bool sea=water==WaterScene.Sea;
-        var layer=Read(sea ? "sea-bare.png" : "bare.png");
+        var layer=Read(sea ? "sea-bare.png" : water==WaterScene.Stream ? "stream-bank.png" :
+                       water==WaterScene.River ? "estuary-bank.png" : "bare.png");
         if(!fishing) return layer;
         int gear=rig&0x7fff, rest=Tackle.Model(gear,Tackle.Rest), box=Tackle.Model(gear,Tackle.Box);
         using(var g=Graphics.FromImage(layer))
         {
-            var seat=seats.Value;
             // Keep the starter box in its local colours. Equipped models
             // use the same finish in every water and retain their old slot IDs.
             int tile=box==0 ? (int)water : 3+box;
-            lock(seat) g.DrawImage(seat,new Rectangle(1680,140,240,400),tile*400,0,240,400,GraphicsUnit.Pixel);
+            lock(sheets)
+            {
+                if(seats==null) seats=Read("seats.png");
+                g.DrawImage(seats,new Rectangle(1680,140,240,400),tile*400,0,240,400,GraphicsUnit.Pixel);
+            }
             if(sea)
             {
                 Part(g,rest,940,0,1310,205,200,300);

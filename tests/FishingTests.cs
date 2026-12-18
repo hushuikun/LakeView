@@ -742,7 +742,7 @@ internal static class FishingTests
             File.WriteAllText(file,new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(old));
             Func<FishingGame> load=()=>new FishingGame(file,new Random(13),water,now);
             var game=load(); var d=game.Data;
-            Assert(game.Active && d.Tools==old.Tools && d.EquippedTools==(1<<9) && d.Due==old.Due &&
+            Assert(game.Active && !d.AutoLift && d.Tools==old.Tools && d.EquippedTools==(1<<9) && d.Due==old.Due &&
                 d.Stock.SequenceEqual(old.Stock.Concat(new[]{0})) && d.Bait==5 &&
                 d.Bag.Single().BonusPercent==15 && d.Hook.BonusPercent==20,"old boxes and six bait slots");
             now=old.Due+1;
@@ -761,8 +761,126 @@ internal static class FishingTests
         Console.WriteLine("PASS: universal bait, 12000 paired waits, old inventory, boxes and locked prices");
     }
 
+    sealed class LiftRoll : Random
+    {
+        internal int Rolls;
+        public override int Next(int maxValue)
+        {
+            Assert(maxValue==2,"two equally likely auto-reel outcomes");
+            return Rolls++%2;
+        }
+    }
+
+    static void AutomaticLift()
+    {
+        var lake=Water(28,113,7,4,0);
+        long now=FishingGame.Now;
+        string file=Path.GetFullPath("dist/diagnostics/"+Guid.NewGuid().ToString("N")+".json");
+        var dice=new LiftRoll();
+        Func<FishingGame> load=()=>new FishingGame(file,dice,lake,now);
+        try
+        {
+            var game=load();
+            var d=game.Data;
+            Assert(!d.AutoLift && game.Buy(1,false,now) && game.Equip(1,now),"manual lift default and paid line");
+            long due=d.Due;
+            game.ToggleAutoLift(now+1);
+            game=load(); d=game.Data;
+            Assert(d.AutoLift && d.Due==due && d.Stock[1]==4 && dice.Rolls==0,"persist without recasting");
+            int alerts=0;
+            game.Bite+=delegate {alerts++;};
+            game.Advance(due);
+            game.Advance(due);
+            Assert(!game.Lift(due+1) && dice.Rolls==1 && d.Total==1 && d.Last==d.Bag.Single() &&
+                d.Best[d.Last.Id]==d.Last.Grams && d.Escaped==0 && d.Stock[1]==3 && d.Hook==null &&
+                d.Due>due && game.CastNumber==1 && alerts==0,"one silent landing and one paid recast");
+            now=d.Due;
+            game.Advance(now);
+            Assert(dice.Rolls==2 && d.Escaped==1 && d.Total==1 && d.Stock[1]==3 && d.Bait==0 &&
+                game.CastNumber==2 && d.Due>now && d.Status==Ui.S("log.autoMiss") && alerts==0,
+                "miss once and recast dough");
+            game.ToggleCast(now+1);
+            game.ToggleAutoLift(now+2);
+            now=d.Due;
+            game.Advance(now);
+            var hook=d.Hook;
+            Assert(hook!=null && alerts==1 && dice.Rolls==2,"manual alerts restored");
+            game.ToggleAutoLift(now+FishingGame.Window-1);
+            Assert(game.Ready && d.Last==hook && d.Total==2 && dice.Rolls==3,"take over unexpired bite");
+            game=load(); d=game.Data;
+            game.Advance(now+FishingGame.Window);
+            Assert(game.Ready && d.AutoLift && d.Total==2 && dice.Rolls==3,"no duplicate on reload");
+            game.CastNow(now+FishingGame.Window);
+            now=d.Due+FishingGame.Window;
+            game.Advance(now);
+            Assert(game.Ready && d.Escaped==2 && dice.Rolls==3,"no expired offline catch");
+            game.CastNow(now+1);
+            d.Wishes=3;
+            now=d.Due; game.Advance(now);
+            Assert(game.Ready && d.Escaped==3 && d.Count[Fish.Starwake]==0 && dice.Rolls==4,"mythic can escape");
+            game.CastNow(now+1);
+            d.Wishes=3;
+            now=d.Due; game.Advance(now);
+            Assert(game.Ready && d.Last.Id==Fish.Starwake && dice.Rolls==5 && d.Total==3,"auto mythic counts");
+            game.ToggleAutoLift(now);
+            Assert(!load().Data.AutoLift,"manual lift persists");
+            game.CastNow(now+1);
+            Assert(game.Lift(d.Due) && dice.Rolls==5 && d.Total==4,"manual lift never rolls");
+        }
+        finally { File.Delete(file); File.Delete(file+".bak"); }
+
+        var sample=new FishingGame(null,new Random(808),lake,now);
+        sample.ToggleAutoLift(now);
+        for(int i=0;i<10000;i++) sample.Advance(sample.Data.Due);
+        int landed=sample.Data.Bag.Count;
+        Assert(landed+sample.Data.Escaped==10000 && Math.Abs(landed-5000)<250,"balanced auto-reel sample");
+        Console.WriteLine("PASS: auto-reel {0}/10000, no retries, manual and automatic casts, paid bait and reload",landed);
+    }
+
+    static void BatchSales()
+    {
+        var lake=Water(28,113,7,4,0);
+        long now=FishingGame.Now;
+        string file=Path.GetFullPath("dist/diagnostics/"+Guid.NewGuid().ToString("N")+".json");
+        Func<FishingGame> load=()=>new FishingGame(file,new Random(19),lake,now);
+        try
+        {
+            var game=load();
+            for(int i=0;i<8;i++) Assert(game.Lift(game.Data.Due),"sale fixture");
+            var d=game.Data;
+            var first=d.Bag[0];
+            first.BonusPercent=20;
+            var twin=new Landing{Id=first.Id,At=first.At,Grams=first.Grams,BonusPercent=20};
+            d.Bag.Insert(1,twin);
+            var last=d.Last;
+            int coins=d.Coins, revision=game.Revision;
+            var remaining=d.Bag.Skip(1).Take(d.Bag.Count-2).ToArray();
+            Assert(!game.SellMany(null) && !game.SellMany(new Landing[0]) &&
+                !game.SellMany(new[]{first,null}) && !game.SellMany(new[]{first,new Landing()}) &&
+                d.Bag.Count==9 && d.Coins==coins && game.Revision==revision,"reject invalid selection without partial sale");
+            d.Coins=int.MaxValue;
+            Assert(!game.SellMany(d.Bag) && d.Bag.Count==9 && game.Revision==revision,"balance overflow");
+            d.Coins=coins;
+            Assert(game.SellMany(new[]{first,last,first}) && d.Bag.SequenceEqual(remaining) &&
+                d.Coins==coins+first.Value+last.Value && game.Revision==revision+1,"one save, one payment per selected catch");
+            Assert(!game.SellMany(new[]{twin,last}) && d.Bag.SequenceEqual(remaining) &&
+                game.Revision==revision+1,"stale selection rejected as a unit");
+            var copy=load();
+            int balance=d.Coins+remaining.Sum(c=>c.Value);
+            Assert(copy.Data.Bag.Count==remaining.Length && copy.Data.Coins==d.Coins && copy.SellMany(copy.Data.Bag),"sell all after restart");
+            var after=load().Data;
+            Assert(after.Bag.Count==0 && after.Coins==balance && after.Last.At==last.At &&
+                after.Count.SequenceEqual(d.Count) && after.Best.SequenceEqual(d.Best) && after.Stock.SequenceEqual(d.Stock) &&
+                after.Start==d.Start && after.Due==d.Due,"bulk sale preserves records, stock and cast on disk");
+        }
+        finally { File.Delete(file); File.Delete(file+".bak"); }
+        Console.WriteLine("PASS: batch sales, duplicates, stale selections, bonus prices, full sale and reload");
+    }
+
     internal static void Run()
     {
+        BatchSales();
+        AutomaticLift();
         Earthworms();
         ManualCasting();
         SaveRecovery();

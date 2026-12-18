@@ -223,9 +223,9 @@ internal static class TrayTests
         Snapshot(form,"guide-sea-filters");
         game.Water=lake;
         click(275,36);
-        click(782,318);ok&=!game.Data.Notify;
-        click(782,355);ok&=!game.Data.CatchAnimation;
-        click(782,355);ok&=game.Data.CatchAnimation;
+        click(782,376);ok&=!game.Data.Notify;
+        click(782,440);ok&=!game.Data.CatchAnimation;
+        click(782,440);ok&=game.Data.CatchAnimation;
         click(573,33);click(339,222);
         ok&=game.Data.Stock[1]==5 && game.Data.Coins==72;
         click(275,36);click(264,376);
@@ -236,8 +236,8 @@ internal static class TrayTests
         game.Data.Due=FishingGame.Now-2200; game.Advance(FishingGame.Now);
         click(681,167);
         ok&=game.Data.Bag.Count==1 && game.Data.Stock[1]==3;
-        click(459,29);click(743,185);ok&=game.Data.Bag.Count==1;
-        click(738,189);ok&=game.Data.Bag.Count==0 && game.Data.Coins>72;
+        click(459,29);click(743,210);ok&=game.Data.Bag.Count==1;
+        click(738,210);ok&=game.Data.Bag.Count==0 && game.Data.Coins>72;
         game.Data.Due=FishingGame.Now-1000;game.Advance(FishingGame.Now);
         typeof(FishDialog).GetMethod("ProcessCmdKey",flags).Invoke(form,new object[]{new Message(),Keys.Space});
         ok&=game.Data.Bag.Count==1 && game.Data.Stock[1]==2;
@@ -351,9 +351,17 @@ internal static class TrayTests
             Press(f,Keys.Enter);
             Press(f,Keys.Escape);
             Require(!f.IsDisposed,"return to dock from maps");
-            click(782,388);
+            Require(!d.AutoLift && Ui.S("lift.auto").Contains("50%"),"manual lift by default");
+            click(782,344);
+            Require(d.AutoLift && !d.ManualCast && d.Due==due && d.Wishes==2 && d.Notify && d.CatchAnimation,
+                "dock auto-reel leaves the current line and other settings intact");
+            f.PaintFrame(g,image.Size,FishingGame.Now);
+            image.Save(Path.Combine(Application.StartupPath,"auto-lift-"+code+".png"));
+            click(782,344);
+            Require(!d.AutoLift && d.Due==due,"dock manual lift restored");
+            click(782,312);
             Require(d.ManualCast && !game.Ready && d.Due==due,"toggle leaves live line alone");
-            click(782,422);
+            click(782,408);
             Require(!d.CastAnimation && d.CatchAnimation && d.ManualCast && d.Due==due && d.Wishes==2,"dock cast animation only");
             click(700,165);
             Require(!game.Ready,"retrieve needs confirmation");
@@ -375,10 +383,51 @@ internal static class TrayTests
             image.Save(Path.Combine(Application.StartupPath,"worms-"+code+".png"));
             Press(f,Keys.Space);
             Require(!game.Ready && d.Wishes==0 && d.Due>FishingGame.Now && d.Stock[Fish.Earthworm]==4,"space casts once");
-            click(782,388);
+            click(782,312);
             Require(!d.ManualCast && !d.CastAnimation,"back to auto with animation off");
-            click(782,422);
+            click(782,408);
             Require(d.CastAnimation && !d.ManualCast,"dock animation restored");
+
+            f.ShowPage(2);
+            long cast=d.Due;
+            int coins=d.Coins;
+            var catches=new[]{0,1,2,3,4,5,Fish.Starwake}.Select((id,i)=>new Landing{
+                Id=id,Grams=1200+i*102,At=FishingGame.Now-i*1000,BonusPercent=i==6?8:0,
+                Place=game.Water.Label
+            }).ToArray();
+            d.Bag.AddRange(catches);
+            Action<string> save=name=>{
+                f.PaintFrame(g,image.Size,FishingGame.Now);
+                image.Save(Path.Combine(Application.StartupPath,name+"-"+code+".png"));
+            };
+            save("sales");
+            click(404,102);
+            click(310,105); click(310,105); // select all, clear
+            click(532,105); // no selection
+            click(795,187);
+            save("sales-select");
+            click(802,105);
+            click(252,187);
+            click(532,105);
+            save("sales-review");
+            Press(f,Keys.Escape);
+            Require(!f.IsDisposed && d.Bag.Count==7 && d.Coins==coins,"cancel preserves catches");
+            click(532,105);
+            click(532,452);
+            Require(d.Bag.SequenceEqual(catches.Where((c,i)=>i!=2 && i!=6)) &&
+                d.Coins==coins+catches[2].Value+catches[6].Value && d.Due==cast,"sell across pages after cancel");
+            click(532,105);
+            click(302,452);
+            Require(d.Bag.Count==5,"cancel sell all");
+            click(532,105);
+            var extra=new Landing{Id=4,Grams=750,At=FishingGame.Now};
+            d.Bag.Add(extra);
+            click(532,452);
+            Require(d.Bag.Single()==extra && d.Coins==coins+catches.Sum(c=>c.Value) && d.Due==cast,
+                "sell all includes other pages but excludes later catches");
+            click(736,210); click(736,210);
+            Require(d.Bag.Count==0 && d.Coins==coins+catches.Sum(c=>c.Value)+extra.Value,"single sale still works");
+            Console.WriteLine("PASS: multi-select, sell all, cancel, late catch and individual sale "+code);
         }
     }
 
@@ -503,7 +552,8 @@ internal static class TrayTests
                 Press(fish,Keys.Escape);
                 Require(!fish.IsDisposed,"back from fresh catch");
                 fish.ShowPage(2);
-                for(int i=0;i<5;i++) Press(fish,Keys.Tab);
+                // Four tabs, two sale actions and then the first catch's Share button.
+                for(int i=0;i<7;i++) Press(fish,Keys.Tab);
                 Press(fish,Keys.Enter);
                 Press(fish,Keys.Escape);
                 Require(!fish.IsDisposed && game.Data.Bag.Contains(record) && game.Data.Due==next,"basket share keeps record");

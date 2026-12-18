@@ -47,7 +47,7 @@ try {
     $resources = @(
         'src\Rendering\Lake.frag','vendor\astronomy.dll','vendor\HYG.bin','vendor\HYG-NOTICE.txt',
         'assets\estuary.png','assets\stream.png','assets\coast.png',
-        'assets\seats.png','assets\bare.png','assets\sea-bare.png',
+        'assets\seats.png','assets\bare.png','assets\sea-bare.png','assets\estuary-bank.png','assets\stream-bank.png',
         'assets\fish.png','assets\fish.txt','assets\fishing-banner.jpg',
         'assets\rig-0.png','assets\rig-1.png','assets\rig-2.png','assets\rig-3.png','assets\bait-dishes.png','assets\tackle.png'
     )

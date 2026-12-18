@@ -15,7 +15,7 @@ using System.Windows.Forms;
 
 internal static class AppVersion
 {
-    internal const string Number = "0.6.0";
+    internal const string Number = "0.6.4";
 }
 
 // Keep all three HWNDs. Explorer can replace the wallpaper or icon layer

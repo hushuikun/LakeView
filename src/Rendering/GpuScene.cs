@@ -49,7 +49,8 @@ internal sealed class GpuScene : IDisposable
     IntPtr dc, context;
     readonly Size size;
     internal Size SceneSize { get; private set; }
-    uint program, fbo, sceneTexture, motionTexture, previewBuffer;
+    uint program, fbo, sceneTexture, motionTexture, previewBuffer, motionBuffer, particleProgram;
+    Particles particles;
     readonly Dictionary<string,int> locations = new Dictionary<string,int>();
     readonly Bitmap overlay;
     uint boltTexture, starTexture, shoreTexture, panoramaTexture;
@@ -60,6 +61,9 @@ internal sealed class GpuScene : IDisposable
     int[] stars;
     Sky starSky;
     double starEpoch;
+    Sky distantSky;
+    double distantTime, distantTravel;
+    bool distantTransient;
     int? lastShape;
     internal string Device {get; private set;}
 
@@ -76,6 +80,9 @@ internal sealed class GpuScene : IDisposable
     delegate int SwapInterval(int interval);
     ActiveTexture active;
     delegate void ActiveTexture(uint unit);
+    delegate void BlitFramebuffer(int x0,int y0,int x1,int y1,int dx0,int dy0,int dx1,int dy1,uint mask,uint filter);
+    BlitFramebuffer blit;
+    uint bannerBuffer;
     GenFramebuffers gen;
     BindFramebuffer bind;
     FramebufferTexture attach;
@@ -104,6 +111,7 @@ internal sealed class GpuScene : IDisposable
             bind=Load<BindFramebuffer>("glBindFramebuffer");
             attach=Load<FramebufferTexture>("glFramebufferTexture2D");
             check=Load<CheckFramebuffer>("glCheckFramebufferStatus");
+            try { blit=Load<BlitFramebuffer>("glBlitFramebuffer"); } catch(NotSupportedException) {}
             set=Load<Set4>("glUniform4f");
             locate=Load<Location>("glGetUniformLocation");
             use=Load<ObjectAction>("glUseProgram");
@@ -125,6 +133,7 @@ internal sealed class GpuScene : IDisposable
             if(preview) previewBuffer=Target(Texture(3,size,false));
             overlay=new Bitmap(1280,720,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
             motionTexture=Texture(4,overlay.Size,false);
+            motionBuffer=Target(motionTexture);
             boltTexture=Texture(5,new Size(Storm.Width,Storm.Height),false);
             starTexture=Texture(6,new Size(size.Width,(size.Height+1)/2),false);
             // Below the bank, the float strip and movable pole share one texture slot.
@@ -143,10 +152,9 @@ internal sealed class GpuScene : IDisposable
         return stream;
     }
 
-    uint Build()
+    uint Build(string text=null)
     {
-        string text;
-        using(var r=new StreamReader(Resource("Lake.frag"))) text=r.ReadToEnd();
+        if(text==null) using(var r=new StreamReader(Resource("Lake.frag"))) text=r.ReadToEnd();
         uint shader=Load<NewShader>("glCreateShader")(0x8B30);
         IntPtr source=Marshal.StringToHGlobalAnsi(text);
         try { Load<Source>("glShaderSource")(shader,1,ref source,IntPtr.Zero); }
@@ -225,7 +233,123 @@ internal sealed class GpuScene : IDisposable
         glEnd();
     }
 
-    internal void Draw(Sky sky,Motion movement,double t,double travel,RenderQuality quality=RenderQuality.High,Action<Bitmap> banner=null)
+    // Each quad uses two clip coordinates and four particle parameters.
+    // Match the existing 1280x720 overlay so the final filtering stays the same.
+    internal sealed class Particles
+    {
+        const int Stride=6;
+        readonly float[] data=new float[724*4*Stride];
+        int count;
+        const float X=1280f/1000,Y=720f/420;
+        internal const string Shader=@"#version 120
+void main() {
+    vec4 p=gl_TexCoord[0];
+    float d=p.w<0. ? length(p.xy) : abs(p.x);
+    float alpha=abs(p.w)*clamp(p.z+.5-d,0.,min(1.,2.*p.z));
+    gl_FragColor=vec4(gl_Color.rgb*alpha,alpha);
+}";
+        void Vertex(float x,float y,float u,float v,float radius,float alpha)
+        {
+            data[count++]=x/640-1; data[count++]=y/360-1;
+            data[count++]=u; data[count++]=v;
+            data[count++]=radius; data[count++]=alpha;
+        }
+        internal void Flake(float x,float y,float diameter)
+        {
+            float r=diameter*X*.5f,b=r+.5f;
+            x=x*X+r; y=y*Y+r;
+            const float a=-188f/255;
+            Vertex(x-b,y-b,-b,-b,r,a); Vertex(x+b,y-b,b,-b,r,a);
+            Vertex(x+b,y+b,b,b,r,a); Vertex(x-b,y+b,-b,b,r,a);
+        }
+        internal void Drop(float x,float y,float dx,float dy,float width,int alpha)
+        {
+            float len=(float)Math.Sqrt(dx*dx+dy*dy);
+            x*=X; y*=Y; dx*=X; dy*=Y;
+            float scale=1f/(float)Math.Sqrt(dx*dx+dy*dy);
+            float r=width*.5f*X*Y*len*scale,b=r+.5f,a=alpha/255f;
+            float nx=dy*scale*b,ny=-dx*scale*b;
+            Vertex(x-nx,y-ny,-b,0,r,a); Vertex(x+nx,y+ny,b,0,r,a);
+            Vertex(x+dx+nx,y+dy+ny,b,0,r,a); Vertex(x+dx-nx,y+dy-ny,-b,0,r,a);
+        }
+        internal void Draw(Motion movement,double t,WeatherReading weather,Storm storm)
+        {
+            count=0;
+            movement.Precipitation(null,t,X/Y,weather,storm,this);
+            if(weather.Snow) glColor3ub(244,249,255);
+            else if(weather.weather_code>=95) glColor3ub(201,222,242);
+            else glColor3ub(217,233,243);
+            var pin=GCHandle.Alloc(data,GCHandleType.Pinned);
+            try
+            {
+                var ptr=pin.AddrOfPinnedObject();
+                glVertexPointer(2,0x1406,Stride*4,ptr);
+                glTexCoordPointer(4,0x1406,Stride*4,IntPtr.Add(ptr,8));
+                glEnableClientState(0x8074); // GL_VERTEX_ARRAY
+                glEnableClientState(0x8078); // GL_TEXTURE_COORD_ARRAY
+                glEnable(0x0BE2);
+                glBlendFunc(1,0x0303); // Premultiplied alpha
+                glDrawArrays(7,0,count/Stride);
+            }
+            finally
+            {
+                glDisable(0x0BE2);
+                glDisableClientState(0x8078);
+                glDisableClientState(0x8074);
+                pin.Free();
+            }
+        }
+    }
+
+    void DrawOverlay(Motion movement,Sky sky,double t,Motion.Pose pose,Storm storm)
+    {
+        // Rain and snow can touch the whole texture. In dry weather sample
+        // only the current region, so stale texels never need clearing.
+        bool wet=Motion.Falling(sky);
+        Rectangle area=movement.OverlayBounds(overlay.Size,sky,t,pose);
+        if(wet)
+        {
+            bind(0x8D40,motionBuffer);
+            glClear(0x4000);
+            Four("overlayRect",0,0,1,1);
+        }
+        else Four("overlayRect",area.Left/(double)overlay.Width,area.Top/(double)overlay.Height,
+            area.Right/(double)overlay.Width,area.Bottom/(double)overlay.Height);
+        if(!area.IsEmpty)
+        {
+            using(var g=Graphics.FromImage(overlay))
+            {
+                g.SetClip(area);
+                g.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                g.FillRectangle(Brushes.Transparent,area);
+                g.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceOver;
+                movement.Draw(g,overlay.Size,sky,t,true,false);
+            }
+            active(0x84C4);
+            glBindTexture(0x0DE1,motionTexture);
+            var pixels=overlay.LockBits(area,ImageLockMode.ReadOnly,overlay.PixelFormat);
+            try
+            {
+                glPixelStorei(0x0CF2,pixels.Stride/4); // GL_UNPACK_ROW_LENGTH
+                glTexSubImage2D(0x0DE1,0,area.X,area.Y,area.Width,area.Height,0x80E1,0x1401,pixels.Scan0);
+            }
+            finally { glPixelStorei(0x0CF2,0); overlay.UnlockBits(pixels); }
+        }
+        if(wet)
+        {
+            if(particles==null)
+            {
+                particleProgram=Build(Particles.Shader);
+                particles=new Particles();
+            }
+            glViewport(0,0,overlay.Width,overlay.Height);
+            use(particleProgram);
+            try { particles.Draw(movement,t,sky.Weather,storm); }
+            finally { use(program); }
+        }
+    }
+
+    internal void Draw(Sky sky,Motion movement,double t,double travel,RenderQuality quality=RenderQuality.High,Bitmap banner=null)
     {
         MakeCurrent();
         // Share the existing grove slot. Switching scenes reuses one allocation.
@@ -284,18 +408,10 @@ internal sealed class GpuScene : IDisposable
         var paint=FloatStyle.All[movement.FloatIndex].Paint;
         Four("floatPaint",paint.R/255.0,paint.G/255.0,paint.B/255.0,movement.FloatIndex+4*movement.SpriteRow(sky));
         Four("tug",pose.Depth,pose.Lean,pose.Tension,pose.Wake);
+        if(sky.Water==WaterScene.River) Four("traffic",Motion.BridgeCar(t,true),Motion.BridgeCar(t,false),0,0);
         Four("squall",storm.Gust,storm.Flash,storm.X,(int)sky.Water);
-        bool animated=movement.Casting || movement.Wishing || movement.Current!=Motion.Visitor.None || Motion.Falling(sky);
-        if(animated)
-        {
-            using(var g=Graphics.FromImage(overlay))
-            {
-                g.Clear(Color.Transparent);
-                movement.Draw(g,overlay.Size,sky,t,true);
-            }
-            active(0x84C4);
-            Upload(motionTexture,overlay);
-        }
+        bool animated=movement.Casting || movement.Wishing || Motion.Passing(sky,t) || movement.Current!=Motion.Visitor.None || Motion.Falling(sky);
+        if(animated) DrawOverlay(movement,sky,t,pose,storm);
         Four("sun",sky.Sun.X/1000,sky.Sun.Y/420,sky.SunStrength,sky.Light);
         Four("moon",sky.Moon.X/1000,sky.Moon.Y/420,sky.MoonStrength,sky.Fraction);
         Four("season",sky.Spring,sky.Autumn,sky.Frost,sky.Snow);
@@ -306,19 +422,37 @@ internal sealed class GpuScene : IDisposable
         // water, fishing tackle, shore and wildlife at the native viewport.
         var target=RenderOptions.Resolution(size,quality);
         active(0x84C3);
-        bind(0x8D40,fbo);
         if(target!=SceneSize)
         {
+            bind(0x8D40,fbo);
             glBindTexture(0x0DE1,sceneTexture);
             glTexImage2D(0x0DE1,0,0x8058,target.Width,target.Height,0,0x80E1,0x1401,IntPtr.Zero);
             if(check(0x8D40)!=0x8CD5) throw new InvalidOperationException("Incomplete scene target");
             SceneSize=target;
+            distantSky=null;
         }
-        glBindTexture(0x0DE1,0);
-        Four("starGrid",size.Width,(size.Height+1)/2,0,0);
-        Four("screen",target.Width,target.Height,0,0);
-        glViewport(0,0,target.Width,target.Height);
-        Quad(sky.Water==WaterScene.Stream ? -.37f : -.29f);
+        // Share the decorative meteor clock with the shader so we never skip
+        // a moving head. This is independent of the fishing wish counter.
+        double cycle=Math.Floor(t/96);
+        double seed=(52.982*((cycle*.06711056+14*.00583715)%1))%1;
+        double age=t-cycle*96-8-seed*63;
+        bool transient=storm.Flash>0 || (sky.Light<.41 && age>0 && age<1.55);
+        // Refresh the first quiet frame too, to clear the previous pulse.
+        double period=sky.Light<.72 || (w!=null && w.weather_code>=95) ? .080 : .125;
+        if(distantSky!=sky || transient || distantTransient ||
+            t<distantTime || t-distantTime>=period || Math.Abs(travel-distantTravel)>.18)
+        {
+            bind(0x8D40,fbo);
+            glBindTexture(0x0DE1,0);
+            Four("starGrid",size.Width,(size.Height+1)/2,seed,age);
+            Four("screen",target.Width,target.Height,0,0);
+            glViewport(0,0,target.Width,target.Height);
+            Quad(sky.Water==WaterScene.Stream ? -.37f : sky.Water==WaterScene.River ? -.24f : -.29f);
+            distantSky=sky;
+            distantTime=t;
+            distantTravel=travel;
+            distantTransient=transient;
+        }
         bind(0x8D40,previewBuffer);
         glViewport(0,0,size.Width,size.Height);
         glBindTexture(0x0DE1,sceneTexture);
@@ -326,12 +460,45 @@ internal sealed class GpuScene : IDisposable
         Quad(-1);
         CheckError();
         // Read only our own horizon strip, before swapping the back buffer.
-        if(banner!=null)
-        {
-            var area=Landscape.Horizon(size);
-            using(var strip=ReadFrame(area)) banner(new Bitmap(strip,808,182));
-        }
+        if(banner!=null) ReadBanner(banner);
         if(previewBuffer==0 && !SwapBuffers(dc)) throw new InvalidOperationException("Swap failed");
+    }
+
+    private void ReadBanner(Bitmap target)
+    {
+        var area=Landscape.Horizon(size);
+        // Downsample and invert on the GPU. The previous pass leaves texture
+        // unit 3 active and the final frame bound for both reading and drawing.
+        if(blit!=null)
+        {
+            try
+            {
+                if(bannerBuffer==0) bannerBuffer=Target(Texture(3,target.Size,false));
+                bind(0x8CA8,previewBuffer); // GL_READ_FRAMEBUFFER
+                bind(0x8CA9,bannerBuffer);  // GL_DRAW_FRAMEBUFFER
+                blit(area.Left,size.Height-area.Top,area.Right,size.Height-area.Bottom,
+                    0,0,target.Width,target.Height,0x4000,0x2601);
+                bind(0x8CA8,bannerBuffer);
+                var bits=target.LockBits(new Rectangle(Point.Empty,target.Size),ImageLockMode.WriteOnly,target.PixelFormat);
+                try { glReadPixels(0,0,target.Width,target.Height,0x80E1,0x1401,bits.Scan0); }
+                finally { target.UnlockBits(bits); }
+                CheckError();
+                return;
+            }
+            catch(InvalidOperationException)
+            {
+                // An optional blit must not disable the desktop GPU renderer.
+                blit=null;
+            }
+            finally
+            {
+                bind(0x8D40,previewBuffer);
+                glBindTexture(0x0DE1,sceneTexture);
+            }
+        }
+        using(var strip=ReadFrame(area))
+        using(var g=Graphics.FromImage(target))
+            g.DrawImage(strip,new Rectangle(Point.Empty,target.Size));
     }
 
     internal Bitmap Snapshot()
@@ -357,6 +524,8 @@ internal sealed class GpuScene : IDisposable
 
     public void Dispose()
     {
+        stars=null;
+        particles=null;
         if(dibPixels!=IntPtr.Zero){Marshal.FreeHGlobal(dibPixels);dibPixels=IntPtr.Zero;}
         if(overlay!=null) overlay.Dispose();
         if(context!=IntPtr.Zero)
@@ -420,6 +589,17 @@ internal sealed class GpuScene : IDisposable
     [DllImport("opengl32.dll")] private static extern void glTexImage2D(uint target, int level, int format, int width, int height, int border, uint inputFormat, uint type, IntPtr data);
     [DllImport("opengl32.dll")] private static extern void glViewport(int x, int y, int width, int height);
     [DllImport("opengl32.dll")] private static extern void glBegin(uint mode);
+    [DllImport("opengl32.dll")] static extern void glClear(uint mask);
+    [DllImport("opengl32.dll")] static extern void glPixelStorei(uint name,int value);
+    [DllImport("opengl32.dll")] static extern void glColor3ub(byte r,byte g,byte b);
+    [DllImport("opengl32.dll")] static extern void glVertexPointer(int size,uint type,int stride,IntPtr data);
+    [DllImport("opengl32.dll")] static extern void glTexCoordPointer(int size,uint type,int stride,IntPtr data);
+    [DllImport("opengl32.dll")] static extern void glEnableClientState(uint state);
+    [DllImport("opengl32.dll")] static extern void glDisableClientState(uint state);
+    [DllImport("opengl32.dll")] static extern void glEnable(uint state);
+    [DllImport("opengl32.dll")] static extern void glDisable(uint state);
+    [DllImport("opengl32.dll")] static extern void glBlendFunc(uint source,uint dest);
+    [DllImport("opengl32.dll")] static extern void glDrawArrays(uint mode,int first,int count);
     [DllImport("opengl32.dll")] private static extern void glEnd();
     [DllImport("opengl32.dll")] private static extern void glVertex2f(float x, float y);
     [DllImport("opengl32.dll")] private static extern void glReadPixels(int x, int y, int width, int height, uint format, uint type, IntPtr pixels);

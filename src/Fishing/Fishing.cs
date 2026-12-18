@@ -308,6 +308,7 @@ internal sealed class FishingSave
     public bool CatchAnimation {get;set;}
     public bool CastAnimation {get;set;}
     public bool ManualCast {get;set;}
+    public bool AutoLift {get;set;}
     public int Wishes {get;set;}
     public long DisabledAt {get;set;}
     public string Message {get;set;}
@@ -379,7 +380,7 @@ internal sealed class FishingSave
                 case "已恢复上次备份": return Ui.S("log.restored");
                 case "鱼已逃走。已换回免费面团，重新抛竿。": return Ui.S("log.escape");
                 case "浮漂有动静，快提竿！": return Ui.S("log.bite");
-                case "log.idle": case "log.missed": return Ui.S(Message);
+                case "log.idle": case "log.missed": case "log.autoMiss": return Ui.S(Message);
                 case "log.thrown": return Ui.F(Message,Fish.Baits[Bait]);
                 case "log.recast": return Ui.F("log.recast",Fish.Baits[Bait]);
                 case "log.cast": case "log.restored": case "log.escape": case "log.bite": return Ui.S(Message);
@@ -388,7 +389,7 @@ internal sealed class FishingSave
             if(key.StartsWith("图鉴点亮")) key="log.first";
             if(key.StartsWith("发现隐藏鱼")) key="log.hidden";
             if(key.StartsWith("成功入篓")) key="log.catch";
-            if(Last!=null && (key=="log.first" || key=="log.hidden" || key=="log.catch"))
+            if(Last!=null && (key=="log.first" || key=="log.hidden" || key=="log.catch" || key=="log.autoCatch"))
                 return Ui.S(key)+"  ·  "+Last.Species.Name+"  "+Fish.Mass(Last.Grams);
             return Message ?? "";
         }
@@ -615,11 +616,12 @@ internal sealed class FishingGame
                 Place=Water.Label+"  ·  "+Fish.Baits[bait],At=Data.Due};
         }
         if(now>=Data.Due+Window)
+            Escape(now,Data.ManualCast ? "log.missed" : "log.escape");
+        else if(Data.AutoLift)
         {
-            Data.Escaped++;
-            Data.Bait=0;
-            Data.Message=Data.ManualCast ? "log.missed" : "log.escape";
-            FinishLine(now); Save();
+            // Settle the bite exactly once, before raising any manual alerts.
+            if(random.Next(2)==0) Land(now);
+            else Escape(now,"log.autoMiss");
         }
         else if(fresh)
         {
@@ -628,19 +630,41 @@ internal sealed class FishingGame
             if(Data.Notify && Bite!=null) Bite();
         }
     }
+    internal void ToggleAutoLift(long now)
+    {
+        if(!Active) return;
+        Data.AutoLift=!Data.AutoLift;
+        // A live bite can be taken over. Advance saves the preference and
+        // outcome together, including the original deadline on an expired bite.
+        if(Data.AutoLift && Data.Due!=0 && now>=Data.Due) Advance(now);
+        else Save();
+    }
+    void Escape(long now,string message)
+    {
+        Data.Escaped++;
+        Data.Bait=0;
+        Data.Message=message;
+        FinishLine(now); Save();
+    }
     internal bool Lift(long now)
     {
         Advance(now);
+        if(!Active || Data.Hook==null || now<Data.Due || now>=Data.Due+Window) return false;
+        Land(now);
+        return true;
+    }
+    void Land(long now)
+    {
         Landing c=Data.Hook;
-        if(!Active || c==null || now<Data.Due || now>=Data.Due+Window) return false;
         Data.Last=c;
         if(c.Scene==WaterScene.River) Data.RiverCatches++;
         if(c.Scene==WaterScene.Stream) Data.StreamCatches++;
         bool first=Data.Count[c.Id]++==0;
         Data.Best[c.Id]=Math.Max(Data.Best[c.Id],c.Grams);
         Data.Bag.Add(c);
-        Data.Message=first ? (c.Species.Secret ? "log.hidden" : "log.first") : "log.catch";
-        FinishLine(now); Save(); return true;
+        Data.Message=first ? (c.Species.Secret ? "log.hidden" : "log.first") :
+            Data.AutoLift ? "log.autoCatch" : "log.catch";
+        FinishLine(now); Save();
     }
     internal void Toggle(long now)
     {
@@ -732,7 +756,20 @@ internal sealed class FishingGame
     }
     internal bool Sell(Landing item)
     {
-        if(!Active || item==null || !Data.Bag.Remove(item)) return false;
-        Data.Coins+=item.Value; Save(); return true;
+        return SellMany(new[]{item});
+    }
+    internal bool SellMany(IEnumerable<Landing> items)
+    {
+        if(!Active || items==null) return false;
+        // Identity matters: two catches may have identical species, weight and time.
+        // Validate the whole selection before mutating the bag or crediting coins.
+        var sale=new HashSet<Landing>(items);
+        if(sale.Count==0 || sale.Contains(null) || !sale.IsSubsetOf(Data.Bag)) return false;
+        long credit=sale.Sum(c=>(long)c.Value);
+        if(credit>int.MaxValue-Data.Coins) return false;
+        Data.Bag.RemoveAll(sale.Contains);
+        Data.Coins+=(int)credit;
+        Save();
+        return true;
     }
 }

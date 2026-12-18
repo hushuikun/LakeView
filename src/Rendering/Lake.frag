@@ -1,6 +1,7 @@
 #version 120
 // All art coordinates are top-down. The first FBO is bottom-up in GL.
 uniform sampler2D field, relief, grove, reflection, visitors, bolt, starMap, shore;
+uniform vec4 overlayRect, traffic;
 uniform vec4 sun, moon, air, season, conditions, clock, screen, squall, starlight, starGrid, pole, center, fishing, tug, floatPaint, swing, blank;
 #define gustPower squall.x
 #define strikeX squall.z
@@ -53,18 +54,20 @@ vec3 starLight(vec2 p) {
     vec2 uv=vec2(.5,188./420.)+vec2(1./aspect,-1.)*dir.yz*(1.04/(1.-dir.x));
     vec2 tex=vec2(uv.x,uv.y*starlight.y);
     vec4 s=texture2D(starMap,tex);
-    // Sample the identifier at a texel centre, not between neighbouring seeds.
-    vec2 dims=starGrid.xy;
-    s.a=texture2D(starMap,(floor(tex*dims)+.5)/dims).a;
-    float seed=s.a*255.;
-    float phase=seed*2.39996;
-    float rate=.64+1.73*fract(seed*.754877);
-    float irregular=sin(time*rate+phase)+.53*sin(time*(rate*2.63+.37)-phase*2.1);
-    float shimmer=(.063+.12*smoothstep(.04,.41,p.y))*(.6+.4*fract(seed*.317));
-    vec3 light=s.rgb*(1.+shimmer*irregular);
+    vec3 light=s.rgb;
+    if(any(greaterThan(light,vec3(0.)))) {
+        // Sample the identifier at a texel centre only where a star contributes.
+        vec2 dims=starGrid.xy;
+        float seed=texture2D(starMap,(floor(tex*dims)+.5)/dims).a*255.;
+        float phase=seed*2.39996;
+        float rate=.64+1.73*fract(seed*.754877);
+        float irregular=sin(time*rate+phase)+.53*sin(time*(rate*2.63+.37)-phase*2.1);
+        float shimmer=(.063+.12*smoothstep(.04,.41,p.y))*(.6+.4*fract(seed*.317));
+        light*=1.+shimmer*irregular;
+    }
     // Faint, broken galactic glow. Only the direction is astronomical.
     float latitude=dot(dir,pole.xyz);
-    if(abs(latitude)<.54 && lunar<.93) {
+    if(p.y<.45 && abs(latitude)<.54 && lunar<.93) {
         float core=dot(dir,center.xyz);
         float along=dot(dir,cross(pole.xyz,center.xyz));
         vec2 u=vec2(along+.31*core,latitude)*.56;
@@ -121,9 +124,7 @@ vec3 atmosphere(vec2 p) {
         col+=vec3(.064,.085,.146)*smoothstep(.42,.79,veil)*dark;
         if(starlight.x>0.) col+=starLight(p);
         // A single short meteor at irregular intervals in a clear sky.
-        float cycle=floor(time/96.);
-        float seed=hash(vec2(cycle,14.));
-        float age=mod(time,96.)-8.-seed*63.;
+        float seed=starGrid.z, age=starGrid.w;
         if(age>0. && age<1.55) {
             vec2 delta=p-vec2(.56+seed*.31-.21*age,.042+.114*age);
             float crossTrack=abs(delta.y+delta.x*.543);
@@ -346,18 +347,108 @@ vec3 distantView(vec2 p) {
 }
 
 vec3 mirrored(vec2 p) {return texture2D(reflection,vec2(p.x,1.-p.y)).rgb;}
+// Downstream foam starts at the sides of each obstacle. The channel
+// runs across the screen, so y distances are foreshortened.
+// Keep moving lights in the full-rate pass so the distant sky stays cached.
+vec3 car(vec3 c,vec2 pixel,float x,float dir) {
+    if(abs(pixel.x-x)>23.) return c;
+    float k=.24+.00168*(x-946.);
+    vec2 v=vec2((pixel.x-x)*dir,pixel.y-606.)/k;
+    v.y+=61.+.10248*v.x*dir;
+    float roof=1.-smoothstep(2.,4.,abs(v.x+.6));
+    float shape=(1.-smoothstep(5.,6.,abs(v.x)))*(1.-smoothstep(1.,1.7,abs(v.y+1.6+roof*.6)-roof*.6));
+    vec3 paint=dir>0. ? vec3(.58,.59,.52) : vec3(.22,.31,.36);
+    c=mix(c,paint*(.13+.84*day)*(1.-.54*roof*step(v.y,-2.5)),shape);
+    float light=length(v-vec2(4.9,-1.8));
+    vec3 lamp=dir>0. ? vec3(1.,.86,.59) : vec3(1.,.18,.04);
+    return c+lamp*(spot(light,1.1)+.19*spot(light,3.6))*(1.-.89*day);
+}
+float wakeAt(vec2 v,float width,float run,float slope) {
+    float t=v.x/run;
+    if(t<0. || t>1.) return 0.;
+    float y=abs(v.y-slope*v.x);
+    float wave=width*(1.+.86*t)+1.8*sin(v.x*.16-time*3.);
+    return (1.-t)*(1.-t)*spot(y-wave,1.6+3.*t);
+}
+// A rock diverts the passing ripples around its shoulders. Behind
+// it, two counter-rotating patches break up the reflected image.
+vec2 bendFrame(vec2 v) {
+    return vec2(dot(v,vec2(.42,.9075)),dot(v,vec2(-.9075,.42)));
+}
+vec2 rockFlow(vec2 v) {
+    if(abs(v.y)>2. || v.x< -1.9 || v.x>3.2) return vec2(0.);
+    float weight=1.-smoothstep(1.,2.,abs(v.y));
+    float split=weight*exp2(-1.25*v.x*v.x);
+    float lee=weight*spot(v.x-1.36,.84)*smoothstep(.12,.68,v.x)
+                      *(1.-smoothstep(2.3,3.2,v.x));
+    float turn=time*2.6+v.x*2.4-abs(v.y);
+    return vec2(-lee*sin(turn),v.y*(lee*cos(turn)-split));
+}
+// Projected distance along the stream is x + .8*y relative to the
+// arch. The tangent rotates from facing the camera to flowing right.
+// See Motion.StreamPoint for the matching floating debris path.
+float channelY(float s) {
+    float r=max(0.,1.-max(0.,s)/.36);
+    return .54+min(s,0.)*1.25+.15*(1.-r*r*r)-.017*smoothstep(.52,.81,s);
+}
+vec2 streamVelocity(float s) {
+    float r=clamp(1.-s/.36,0.,1.);
+    float k=clamp((s-.52)/.29,0.,1.);
+    float dy=1.25*r*r-(.017*6./.29)*k*(1.-k);
+    return vec2(1.-.8*dy,dy);
+}
+// Backtrace in two overlapping phases to avoid stretching the highlights
+// around the bend or snapping the texture at the end of each cycle.
+vec3 advect(vec2 uv,vec2 speed,float phase) {
+    float second=fract(phase+.5);
+    return mix(texture2D(field,uv-phase*speed).rgb,
+               texture2D(field,uv-second*speed).rgb,abs(2.*phase-1.));
+}
 vec3 water(vec2 p,float edge) {
     float d=(p.y-horizon)*.765;
+    if(brook) d=max(0.,(p.y-.486)*.765);
     float f=sqrt(max(0.,d));
     vec2 q=vec2(p.x*.62,3.2*log(1.+6.*d));
-    // Advect the short ripples across the river and out of the forest bend.
-    if(wideRiver) q.x-=time*.018+.025*sin(q.y*8.+time*.21);
-    if(brook) {
-        q.x+=.05*sin(q.y*1.48+p.x*3.);
-        q.y-=time*.29;
+    // Side-on river cameras. Both bands follow the same current.
+    // Wind adds mild cross ripples without reversing either band.
+    vec2 smallDrift=vec2(-drift*.011,time*.024);
+    vec2 largeDrift=-vec2(time*.006,time*.011);
+    float distanceAlong=p.x-.19+.8*(p.y-.54);
+    if(wideRiver) {
+        q.y=3.2*log(1.+6.*(d+.035*p.x*.765));
+        q.x=p.x*.63+.018*time+.013*sin(q.y*4.+time*.66);
+        // Accelerate around the upstream shoulder, then break up in the lee.
+        if(p.y<.67 && p.x>.52) {
+            vec2 pos=p*vec2(2048.,1152.);
+            vec2 lee=pos.x<1540. ? (vec2(1325.,650.)-pos)/vec2(34.,10.)
+                                : (vec2(1928.,702.)-pos)/vec2(70.,19.);
+            q+=rockFlow(lee)*vec2(.012,.056);
+        }
+        smallDrift=vec2(.018*time*.032,-.003*sin(drift*.45));
+        largeDrift=vec2(0.,.002*sin(time*.38));
     }
-    vec3 a=texture2D(field,q*vec2(.31,.19)+vec2(-drift*.011,time*.024)).rgb;
-    vec3 b=texture2D(field,q*vec2(.16,.074)-vec2(time*.006,time*.011)).rgb;
+    vec2 divert=vec2(0.);
+    if(brook && p.y>.63 && p.y<.81) {
+        vec2 xy=p*vec2(2048.,1152.);
+        if(xy.x<500.) {
+            vec2 local=rockFlow(bendFrame(xy-vec2(265.,766.))/vec2(15.,28.));
+            divert=vec2(.42*local.x-.9075*local.y,.9075*local.x+.42*local.y);
+        }
+        else if(xy.x<925.) divert=rockFlow((xy-vec2(641.,832.))/vec2(54.,19.));
+        else if(xy.x>1100.) divert=rockFlow((xy-vec2(1264.,882.))/vec2(35.,14.));
+
+    }
+    vec3 a,b;
+    if(brook) {
+        vec2 velocity=streamVelocity(distanceAlong);
+        vec2 uv=vec2(p.x,3.6*p.y)+divert*vec2(.025,.072);
+        vec2 stepUV=velocity*vec2(1.,3.6)*(.0384*2.);
+        a=advect(uv*vec2(.38,.49),stepUV*vec2(.38,.49),fract(time*.5));
+        b=advect(uv*vec2(.19,.25),stepUV*vec2(.19,.25),fract(time*.5+.28));
+    } else {
+        a=texture2D(field,q*(wideRiver ? vec2(.42,.27) : vec2(.31,.19))+smallDrift).rgb;
+        b=texture2D(field,q*vec2(.16,.074)+largeDrift).rgb;
+    }
     float slope=(a.g*.32+b.b*.31+a.r*.67+b.r*.65-.977);
     float wave=(.61+wind*.35+.49*rain)*smoothstep(0.,.037,d);
     float crest=0.;
@@ -369,8 +460,13 @@ vec3 water(vec2 p,float edge) {
         wave*=1.38;
         crest=smoothstep(.18,.44,slope+.26*(a.b-.5))*smoothstep(.013,.14,d);
     }
-    if(brook) wave*=.69;
-    if(wideRiver) wave*=1.16;
+    if(brook) wave*=.86*smoothstep(0.,.05,p.y-edge);
+    if(wideRiver) {
+        float textureWeight=smoothstep(.0,.033,p.y-edge);
+        float fine=a.b-.5;
+        slope+=fine*.21*textureWeight;
+        wave*=1.13;
+    }
     float chop=0.;
     if(storm>.5) {
         vec2 swell=vec2(q.x*.55-time*.015,q.y*.083-time*.024);
@@ -383,12 +479,40 @@ vec3 water(vec2 p,float edge) {
     float reflectedY=min(line-.0008,line-1.43*d+offset);
     if(!originalLake) {
         float depth=p.y-edge;
-        float y=edge-.94*depth+offset*smoothstep(.0,.031,depth);
+        // The two bridge footings step out of the far waterline. Fade
+        // their local reflection planes into the channel before open water.
+        float plane=edge;
+        if(brook) {
+            // Both stretches meet under one arch. Project its reflection
+            // from the footings, independent of the bank behind them.
+            float arch=1.-smoothstep(.274,.38,p.x);
+            plane=mix(edge,.523,arch);
+        }
+        if(wideRiver && p.x>.585 && p.y<.768) {
+            // A tower reflects from its footing. Feather the sides as the
+            // reflection moves away from the cap to avoid vertical cutoffs.
+            vec2 pier=p.x<.78 ? vec2(1325.,650.) : vec2(1928.,702.);
+            float radius=p.x<.78 ? 30. : 64.;
+            float dx=abs(p.x*2048.-pier.x+12.*(a.g-.5)+8.*(b.b-.5));
+            float feather=1.-smoothstep(radius*.67,radius*1.32,dx);
+            float contact=smoothstep(0.,.025,p.y-pier.y/1152.);
+            float footprint=mix(edge,mix(611.,pier.y,feather)/1152.,contact);
+            plane=mix(footprint,611./1152.,smoothstep(.615,.768,p.y));
+        }
+        float y=plane-.94*(p.y-plane)+offset*smoothstep(.0,.031,depth);
         reflectedY=min(edge-.001,y);
+        if(brook) reflectedY=mix(reflectedY,y,1.-smoothstep(.274,.38,p.x));
     }
     vec2 uv=vec2(p.x+(.002+.009*d)*(b.g-.5)*wave,reflectedY);
+    vec2 blur=vec2(.0012,.004)*wave;
+    if(wideRiver && p.x>.46) {
+        float mask=smoothstep(.46,.6,p.x)*smoothstep(.002,.041,p.y-edge);
+        float breakup=(a.b-.5)*.012+(b.r-.5)*.009;
+        uv.x+=mask*breakup;
+        blur+=mask*vec2(.002+abs(breakup)*.28,.006);
+    }
     vec3 ref=mirrored(uv);
-    ref=(ref*2.+mirrored(uv+vec2(.0012,.004)*wave)+mirrored(uv-vec2(.0012,.004)*wave))*.25;
+    ref=(ref*2.+mirrored(uv+blur)+mirrored(uv-blur))*.25;
     // Short cross-ripples break up the warm highlights at the far bank.
     if(day<.72 && d<.026) {
         float ripple=texture2D(field,vec2(p.x*.62-drift*.005,d*19.+time*.041)).b-.5;
@@ -405,6 +529,7 @@ vec3 water(vec2 p,float edge) {
     pool=mix(pool,vec3(.11,.196,.31),.55*warmth);
     pool=mix(pool,mist,.32*cover);
     vec3 c=mix(ref*vec3(.86,.974,1.032),pool,.18+.98*d+.06*rain);
+    if(wideRiver) c=mix(c,pool,.39*smoothstep(.49,.67,p.x)*smoothstep(.552,.781,p.y));
     if(sea) {
         float shore=smoothstep(.12,.32,d);
         c=mix(c,pool,.41-.25*shore);
@@ -412,8 +537,52 @@ vec3 water(vec2 p,float edge) {
         c+=vec3(.51,.65,.72)*crest*(.13+.71*day);
     }
     if(brook || wideRiver) {
-        float streak=n(q*vec2(.29,1.76)+vec2(-time*.016,time*.01));
-        c+=vec3(.14,.17,.13)*smoothstep(.67,.86,streak)*day;
+        vec2 pos=p*vec2(2048.,1152.);
+        float wake=0.;
+        if(brook && pos.y>708. && pos.y<937.) {
+            wake=wakeAt(pos-vec2(641.,832.),13.,170.,.033)
+                +wakeAt(pos-vec2(711.,845.),7.,84.,.022)
+                +wakeAt(pos-vec2(1264.,882.),11.,122.,-.065)
+                +wakeAt(bendFrame(pos-vec2(265.,766.)),23.,83.,-.18)
+                +wakeAt(pos-vec2(969.,736.),4.,59.,-.018)
+                +wakeAt(pos-vec2(1512.,751.),6.,67.,-.039);
+        } else if(wideRiver && pos.y<750.) {
+            wake=wakeAt(vec2(1300.-pos.x,pos.y-650.),5.,150.,.035)
+                +wakeAt(vec2(1871.-pos.x,pos.y-702.),10.,223.,.035)
+                    +.54*wakeAt(vec2(1919.-pos.x,pos.y-702.),5.,169.,.035);
+            vec2 base=pos.x<1540. ? vec2(1325.,650.) : vec2(1928.,702.);
+            float size=pos.x<1540. ? 30. : 64.;
+            vec2 v=(pos-base)/size;
+            c*=1.-.26*spot(v.y,.16)*(1.-smoothstep(.82,1.38,abs(v.x)));
+            wake+=spot(v.x-1.,.14)*spot(v.y,.095);
+        }
+        vec2 current=q;
+        if(brook) {
+            float crossStream=1.25*(p.y-channelY(distanceAlong));
+            current=vec2(distanceAlong-time*.0384,crossStream*4.)+divert*vec2(.026,.115);
+        }
+        float streak=n(current*vec2(.49,2.23));
+        float broken=smoothstep(.39,.78,a.b*.54+b.g*.46);
+        vec3 foamLight=vec3(.76,.9,.85)*(.12+.78*day+.38*flash);
+        c+=foamLight*(wake*(.09+.76*broken)+smoothstep(.55,.78,streak)*(.057+.21*broken));
+        if(brook) {
+            float eddy=n(vec2(current.x*1.72,current.y*.96)+vec2(0.,time*.017));
+            float riffle=smoothstep(.48,.78,eddy*.54+streak*.46);
+            c=mix(c,vec3(.105,.386,.333)*(.15+.85*day),.37);
+            c+=foamLight*(wake*(.46+.52*eddy)+riffle*(.04+.21*broken));
+            if(p.y<.61) {
+                float arch=(1.-smoothstep(.08,.108,abs(p.x-.195)));
+                c*=1.-.28*arch*(1.-smoothstep(.004,.028,abs(p.y-.533)));
+            }
+            if(p.y<.563) {
+                float above=1.-smoothstep(.49,.563,p.y);
+                float upstream=1.-smoothstep(.483,.535,p.y);
+                float ripple=n(vec2(p.x*.63-time*.012,p.y*9.));
+                c=mix(c,foamLight*(.52+.31*ripple),.92*upstream);
+                c=mix(c,pool+foamLight*(.08+.15*riffle),.52*above);
+                c+=foamLight*upstream*.26*smoothstep(.61,.83,ripple);
+            }
+        }
         c*=.89+.11*smoothstep(.0,.023,p.y-edge);
     }
     c+=vec3(.035,.053,.069)*(.43+day)*slope;
@@ -421,13 +590,14 @@ vec3 water(vec2 p,float edge) {
     c+=vec3(.159,.173,.161)*foam*(.11+day*.71);
     c*=1.-.115*shade*day;
     float lens=(.26+foam*1.96)*(.41+.59*smoothstep(.006,.149,d));
+    if(brook) lens*=smoothstep(.493,.56,p.y);
     float spread=.011+.113*f;
     float sx=p.x-sun.x+offset*.32;
     float mx=p.x-moon.x+offset*.32;
-    float solar=1.-.93*smoothstep(.014,.108,heightMap(sun.xy-vec2(0.,.014)).r);
-    c+=vec3(1.,.8,.487)*lens*sun.z*solar*(spot(sx,spread)*.79+spot(sx,spread*3.)*.168);
-    float visibleMoon=1.-smoothstep(.014,.108,heightMap(moon.xy-vec2(0.,.014)).r);
-    c+=vec3(.65,.83,1.)*lens*lunar*visibleMoon*.71*(spot(mx,spread)*.78+spot(mx,spread*2.4)*.134);
+    float solar=sun.z==0. ? 0. : 1.-.93*smoothstep(.014,.108,heightMap(sun.xy-vec2(0.,.014)).r);
+    c+=vec3(1.,.8,.487)*lens*sun.z*solar*(sun.z==0. ? 0. : spot(sx,spread)*.79+spot(sx,spread*3.)*.168);
+    float visibleMoon=lunar==0. ? 0. : 1.-smoothstep(.014,.108,heightMap(moon.xy-vec2(0.,.014)).r);
+    c+=vec3(.65,.83,1.)*lens*lunar*visibleMoon*.71*(lunar==0. ? 0. : spot(mx,spread)*.78+spot(mx,spread*2.4)*.134);
     float swirl=n(vec2(p.x*.83-drift*.002,p.y*6.7+.012*time));
     float steam=spot(d-.012+.033*(swirl-.5),.028)*swirl*(.14+.81*dawn+.75*fog+.26*rain);
     if(storm>.5) {
@@ -450,6 +620,11 @@ vec3 bank(vec2 p,vec3 back) {
     float gust=sin(time*1.34+p.x*17.)+.39*sin(time*2.09+p.x*37.);
     if(blank.y>.5 && p.x>.875) bend*=1.-smoothstep(.64,.679,p.y);
     uv.x+=bend*(wind*.0027*gust+storm*(.005*gust-.014*gustPower));
+    // Refract only submerged gravel, away from the exposed rocks.
+    if(brook && p.y>.79 && p.x>.22 && p.x<.58){
+        float strength=smoothstep(.79,.84,p.y)*smoothstep(.22,.29,p.x)*(1.-smoothstep(.53,.58,p.x));
+        uv.y+=strength*.014*(n(vec2(p.x*.84-time*.038,p.y*7.))-.5);
+    }
     // Refraction is limited to the strip of shallow water below the rig.
     if(p.y>.78 && p.x>.22 && p.x<.58) {
         float shoreY=.966-.168*smoothstep(.392,.75,p.x)-.1*(1.-smoothstep(.18,.36,p.x));
@@ -556,7 +731,10 @@ void main() {
     warmth=air.y*(1.-.93*cover);
     lunar=moon.z*moon.w*(1.-day);
     flash=squall.y;
-    shade=skyCover(p)*(.28+.72*cover);
+    // Only the bank (including a lifted rod) and water need cloud shadows
+    // when compositing the already shaded distant scene.
+    bool drawBank=p.y>.5 || (blank.y>.5 && swing.y>0. && p.x>.55);
+    shade=(screen.z<.5 || drawBank) ? skyCover(p)*(.28+.72*cover) : 0.;
     amber=mix(vec3(1.,.908,.669),vec3(1.,.556,.194),warmth);
     mist=mix(vec3(.154,.268,.452)+vec3(.062,.082,.098)*lunar,vec3(.981,.937,.802),day);
     mist=mix(mist,vec3(1.,.706,.408),warmth);
@@ -570,18 +748,44 @@ void main() {
     else {
         // The last atlas row records the shoreline offset in 1152p pixels.
         float edge=horizon;
-        if(!originalLake && p.y>.52)
-            edge=(611.+255.*texture2D(grove,vec2(p.x,1.)).r)/1152.;
+        if(!originalLake && p.y>(brook ? .46 : .52)) {
+            vec4 row=texture2D(grove,vec2(p.x,1.));
+            edge=(611.+255.*(row.r-(brook ? row.b : 0.)))/1152.;
+            if(brook && p.x<.222 && p.y<.50) {
+                vec2 span=(500.+255.*texture2D(grove,vec2(p.x,1.-1.5/1152.)).rg)/1152.;
+                if(p.y<span.y) edge=min(edge,span.x);
+            }
+        }
         if(p.y<=edge) c=mirrored(originalLake ? vec2(p.x,p.y*line/horizon) : p);
         else {
-            c=water(p,edge);
-            if(fishing.x>0. && p.x>.50 && p.x<.66 && p.y>.58 && p.y<.745) c=tackle(p,c);
+            // Below the wind mask and outside the refraction strip the
+            // bank UV is static. Only fully opaque texels hide the water.
+            bool covered=false;
+            if(p.y>.855 && (p.x<=.22 || p.x>=.58)) {
+                vec2 uv=vec2(p.x,min(539.5,(p.y*2.-1.)*540.)/1020.);
+                covered=texture2D(shore,uv).a==1.;
+            }
+            c=covered ? vec3(0.) : water(p,edge);
         }
-        if(p.y>.5 || (blank.y>.5 && swing.y>0. && p.x>.55)) c=bank(p,c);
-        if(clock.z>.5) {
-            vec4 motion=texture2D(visitors,p);
-            c=c*(1.-motion.a)+motion.rgb;
+        if(wideRiver && p.x>.455 && p.y>.39 && p.y<.52) {
+            vec2 pixel=p*vec2(2048.,1152.);
+            c=car(car(c,pixel,traffic.x,1.),pixel,traffic.y,-1.);
         }
+        vec4 motion=vec4(0.);
+        if(clock.z>.5 && all(greaterThanEqual(p,overlayRect.xy)) && all(lessThan(p,overlayRect.zw))) {
+            // Keep bilinear filtering inside the current upload at both edges.
+            vec2 halfPixel=.5/vec2(1280.,720.);
+            vec2 uv=clamp(p,overlayRect.xy+halfPixel,overlayRect.zw-halfPixel);
+            motion=texture2D(visitors,uv);
+        }
+        // The rightmost reeds and angler's line are in front of the ship.
+        // Pier caps, the gravel bar and channel buoys are behind it.
+        bool foreground=wideRiver && p.y>.56 && p.y<.69 &&
+                        (p.x>.969 || (p.x>.50 && p.x<.66));
+        if(foreground) c=c*(1.-motion.a)+motion.rgb;
+        if(p.y>edge && fishing.x>0. && p.x>.50 && p.x<.66 && p.y>.58 && p.y<.745) c=tackle(p,c);
+        if(drawBank) c=bank(p,c);
+        if(!foreground) c=c*(1.-motion.a)+motion.rgb;
         c*=1.-.094*dot(p-.5,p-.5);
         c+=(hash(gl_FragCoord.xy)-.5)*.009;
     }
